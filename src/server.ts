@@ -148,6 +148,8 @@ import {
   SESSION_SAVE_EXPERIENCE_TOOL,
   KNOWLEDGE_UPVOTE_TOOL,
   KNOWLEDGE_DOWNVOTE_TOOL,
+  KNOWLEDGE_PIN_TOOL,
+  KNOWLEDGE_UNPIN_TOOL,
   // v6.0: Associative Memory Graph tools
   SESSION_BACKFILL_LINKS_TOOL,
   SESSION_SYNTHESIZE_EDGES_TOOL,
@@ -185,6 +187,8 @@ import {
   sessionSaveExperienceHandler,
   knowledgeUpvoteHandler,
   knowledgeDownvoteHandler,
+  knowledgePinHandler,
+  knowledgeUnpinHandler,
   // v4.2: Knowledge Sync Rules
   KNOWLEDGE_SYNC_RULES_TOOL,
   knowledgeSyncRulesHandler,
@@ -280,6 +284,8 @@ function buildSessionMemoryTools(autoloadList: string[]): Tool[] {
     SESSION_SAVE_EXPERIENCE_TOOL,  // session_save_experience — record typed experience events
     KNOWLEDGE_UPVOTE_TOOL,         // knowledge_upvote — increase entry importance
     KNOWLEDGE_DOWNVOTE_TOOL,       // knowledge_downvote — decrease entry importance
+    KNOWLEDGE_PIN_TOOL,            // knowledge_pin — explicit durable memory pin
+    KNOWLEDGE_UNPIN_TOOL,          // knowledge_unpin — remove durable memory pin
     // ─── v4.2: Knowledge Sync Rules tool ───
     KNOWLEDGE_SYNC_RULES_TOOL,     // knowledge_sync_rules — sync graduated insights to IDE rules files
     // ─── v5.1: Deep Storage Mode tool ───
@@ -885,6 +891,14 @@ export function createServer() {
           case "knowledge_downvote":
             if (!SESSION_MEMORY_ENABLED) throw new Error("Session memory not configured. Set SUPABASE_URL and SUPABASE_KEY.");
             result = await knowledgeDownvoteHandler(args); break;
+
+          case "knowledge_pin":
+            if (!SESSION_MEMORY_ENABLED) throw new Error("Session memory not configured. Set SUPABASE_URL and SUPABASE_KEY.");
+            result = await knowledgePinHandler(args); break;
+
+          case "knowledge_unpin":
+            if (!SESSION_MEMORY_ENABLED) throw new Error("Session memory not configured. Set SUPABASE_URL and SUPABASE_KEY.");
+            result = await knowledgeUnpinHandler(args); break;
 
           // ─── v4.2: Knowledge Sync Rules Tool ───
 

@@ -26,6 +26,11 @@ import { getLLMProvider } from "../utils/llm/factory.js";
 import { getCurrentGitState, getGitDrift } from "../utils/git.js";
 import { getSetting, getAllSettings } from "../storage/configStorage.js";
 import { mergeHandoff, dbToHandoffSchema, sanitizeForMerge } from "../utils/crdtMerge.js";
+import {
+  listDurableMemoryIds,
+  pinDurableMemory,
+  unpinDurableMemory,
+} from "../utils/durableMemory.js";
 
 // ─── Phase 1: Explainability & Memory Lineage ────────────────
 // These utilities provide structured tracing metadata for search operations.
@@ -187,6 +192,41 @@ export async function knowledgeSearchHandler(args: unknown) {
     for (const r of data.results as any[]) {
       if (typeof r.importance === 'number' && r.importance > 0) {
         r.effective_importance = computeEffectiveImportance(r.importance, r.last_accessed_at, r.created_at, Boolean(r.is_rollup));
+      }
+    }
+  }
+
+  const durableIds = new Set(await listDurableMemoryIds(project || undefined));
+  if (Array.isArray(data.results)) {
+    for (const result of data.results as Array<Record<string, unknown>>) {
+      if (typeof result.id === "string" && durableIds.has(result.id)) {
+        result.is_durable = true;
+      }
+    }
+
+    if (project && durableIds.size > 0) {
+      const existingIds = new Set(
+        (data.results as Array<Record<string, unknown>>)
+          .map((result) => typeof result.id === "string" ? result.id : null)
+          .filter((id): id is string => Boolean(id))
+      );
+      const missingIds = [...durableIds].filter((id) => !existingIds.has(id)).slice(0, Math.max(limit, 3));
+
+      if (missingIds.length > 0) {
+        const durableEntries = await storage.getLedgerEntries({
+          user_id: `eq.${PRISM_USER_ID}`,
+          project: `eq.${project}`,
+          ids: missingIds,
+          select: "id,summary,project,created_at,importance",
+          order: "created_at.desc",
+        });
+
+        for (const entry of durableEntries as Array<Record<string, unknown>>) {
+          entry.is_durable = true;
+          entry.retrieval_hint = "durable_memory";
+          (data.results as Array<Record<string, unknown>>).push(entry);
+        }
+        data.count = (data.results as Array<Record<string, unknown>>).length;
       }
     }
   }
@@ -481,6 +521,29 @@ export async function sessionSearchMemoryHandler(args: unknown) {
     const storageMs = performance.now() - storageStart;
     const totalMs = performance.now() - totalStart;
 
+    const durableIds = new Set(await listDurableMemoryIds(project || undefined));
+
+    if (project && durableIds.size > 0) {
+      const existingIds = new Set(results.map((result: any) => result.id).filter(Boolean));
+      const missingIds = [...durableIds].filter((id) => !existingIds.has(id)).slice(0, Math.max(limit, 3));
+      if (missingIds.length > 0) {
+        const durableEntries = await storage.getLedgerEntries({
+          user_id: `eq.${PRISM_USER_ID}`,
+          project: `eq.${project}`,
+          ids: missingIds,
+          select: "id,project,summary,created_at,session_date,importance,decisions,files_changed,last_accessed_at,is_rollup",
+          order: "created_at.desc",
+        });
+
+        for (const entry of durableEntries as Array<Record<string, unknown>>) {
+          (entry as any).similarity = 1;
+          (entry as any)._durable = true;
+          (entry as any)._actr_composite = 1;
+          (results as any[]).unshift(entry as any);
+        }
+      }
+    }
+
     if (results.length === 0) {
       // Phase 1: Use contentBlocks array so we can optionally push trace at [1]
       const contentBlocks: Array<{ type: string; text: string }> = [{
@@ -660,10 +723,14 @@ export async function sessionSearchMemoryHandler(args: unknown) {
       const actrStr = r._actr_composite !== undefined
         ? `  ACT-R: composite=${r._actr_composite.toFixed(3)} (B=${r._actr_Bi?.toFixed(2)}, S=${r._actr_Si?.toFixed(3)})\n`
         : "";
+      const durableStr = r._durable || durableIds.has(r.id)
+        ? `  Durable: pinned knowledge\n`
+        : "";
 
       return `[${i + 1}] ${simScore} similar — ${r.session_date || "unknown date"}\n` +
         `  Project: ${r.project}\n` +
         `  Summary: ${r.summary}\n` +
+        durableStr +
         importanceStr +
         actrStr +
         (r.decisions?.length ? `  Decisions: ${r.decisions.join("; ")}\n` : "") +
@@ -829,6 +896,70 @@ export async function knowledgeDownvoteHandler(args: unknown) {
       isError: true,
     };
   }
+}
+
+async function resolveDurableEntry(id: string) {
+  const storage = await getStorage();
+  const entries = await storage.getLedgerEntries({
+    user_id: `eq.${PRISM_USER_ID}`,
+    ids: [id],
+    select: "id,project,summary",
+    limit: "1",
+  });
+
+  return Array.isArray(entries) && entries.length > 0
+    ? entries[0] as Record<string, unknown>
+    : null;
+}
+
+export async function knowledgePinHandler(args: unknown) {
+  if (!isKnowledgeVoteArgs(args)) {
+    throw new Error("Invalid arguments for knowledge_pin");
+  }
+
+  const entry = await resolveDurableEntry(args.id);
+  if (!entry || typeof entry.project !== "string") {
+    return {
+      content: [{ type: "text", text: `❌ Could not find entry ${args.id} to pin.` }],
+      isError: true,
+    };
+  }
+
+  const wasAdded = await pinDurableMemory(entry.project, args.id);
+  return {
+    content: [{
+      type: "text",
+      text: wasAdded
+        ? `📌 Entry ${args.id} pinned as durable knowledge for project "${entry.project}".`
+        : `📌 Entry ${args.id} is already pinned for project "${entry.project}".`,
+    }],
+    isError: false,
+  };
+}
+
+export async function knowledgeUnpinHandler(args: unknown) {
+  if (!isKnowledgeVoteArgs(args)) {
+    throw new Error("Invalid arguments for knowledge_unpin");
+  }
+
+  const entry = await resolveDurableEntry(args.id);
+  if (!entry || typeof entry.project !== "string") {
+    return {
+      content: [{ type: "text", text: `❌ Could not find entry ${args.id} to unpin.` }],
+      isError: true,
+    };
+  }
+
+  const wasRemoved = await unpinDurableMemory(entry.project, args.id);
+  return {
+    content: [{
+      type: "text",
+      text: wasRemoved
+        ? `📎 Durable pin removed from entry ${args.id} for project "${entry.project}".`
+        : `📎 Entry ${args.id} was not pinned for project "${entry.project}".`,
+    }],
+    isError: false,
+  };
 }
 
 export async function knowledgeSyncRulesHandler(args: unknown) {
@@ -1399,4 +1530,3 @@ Example:
     return { questions: [], reason: "generation_failed" };
   }
 }
-

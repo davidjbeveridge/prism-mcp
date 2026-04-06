@@ -1125,6 +1125,41 @@ export function isKnowledgeVoteArgs(
   return true;
 }
 
+export const KNOWLEDGE_PIN_TOOL: Tool = {
+  name: "knowledge_pin",
+  description:
+    "Pin a memory entry as durable knowledge. Pinned entries are kept separate " +
+    "from importance scoring and are blended into project context/search so they " +
+    "are not forgotten over time.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      id: {
+        type: "string",
+        description: "The UUID of the ledger entry to pin as durable knowledge.",
+      },
+    },
+    required: ["id"],
+  },
+};
+
+export const KNOWLEDGE_UNPIN_TOOL: Tool = {
+  name: "knowledge_unpin",
+  description:
+    "Remove the durable pin from a memory entry. This does not delete the memory " +
+    "or change its importance; it only removes the explicit retention guarantee.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      id: {
+        type: "string",
+        description: "The UUID of the ledger entry to unpin.",
+      },
+    },
+    required: ["id"],
+  },
+};
+
 // ─── v4.2: Knowledge Sync Rules Tool ─────────────────────────
 
 export const KNOWLEDGE_SYNC_RULES_TOOL: Tool = {
@@ -1550,4 +1585,3 @@ export function isSessionTaskRouteArgs(
   if (a.project !== undefined && typeof a.project !== "string") return false;
   return true;
 }
-

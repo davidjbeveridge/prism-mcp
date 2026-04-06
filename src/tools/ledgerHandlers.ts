@@ -30,6 +30,7 @@ import { getLLMProvider } from "../utils/llm/factory.js";
 import { getCurrentGitState, getGitDrift } from "../utils/git.js";
 import { getSetting, getAllSettings } from "../storage/configStorage.js";
 import { mergeHandoff, dbToHandoffSchema, sanitizeForMerge } from "../utils/crdtMerge.js";
+import { listDurableMemoryIds } from "../utils/durableMemory.js";
 
 // ─── Phase 1: Explainability & Memory Lineage ────────────────
 // These utilities provide structured tracing metadata for search operations.
@@ -768,6 +769,28 @@ export async function sessionLoadContextHandler(args: unknown) {
     });
   }
 
+  let durableMemoryBlock = "";
+  const durableIds = await listDurableMemoryIds(project);
+  if (durableIds.length > 0) {
+    const durableEntries = await storage.getLedgerEntries({
+      user_id: `eq.${PRISM_USER_ID}`,
+      project: `eq.${project}`,
+      ids: durableIds.slice(0, 10),
+      select: "id,summary,created_at,importance",
+      order: "created_at.desc",
+    });
+
+    if (durableEntries.length > 0) {
+      durableMemoryBlock = `\n\n[📌 DURABLE MEMORY]\n` + durableEntries.map((entry: any) => {
+        const dateStr = entry.created_at?.split("T")[0] || "unknown";
+        const importanceStr = typeof entry.importance === "number" && entry.importance > 0
+          ? ` (importance: ${entry.importance})`
+          : "";
+        return `- [${dateStr}] ${entry.summary}${importanceStr}`;
+      }).join("\n");
+    }
+  }
+
   const d = data as Record<string, any>;
   let formattedContext = ``;
   if (d.last_summary) formattedContext += `📝 Last Summary: ${d.last_summary}\n`;
@@ -869,7 +892,7 @@ export async function sessionLoadContextHandler(args: unknown) {
   }
 
   // Build the response object before v4.0 augmentations
-  let responseText = `📋 Session context for "${project}" (${level}):\n\n${formattedContext.trim()}${driftReport}${briefingBlock}${sdmRecallBlock}${greetingBlock}${visualMemoryBlock}${skillBlock}${versionNote}`;
+  let responseText = `📋 Session context for "${project}" (${level}):\n\n${formattedContext.trim()}${driftReport}${briefingBlock}${sdmRecallBlock}${greetingBlock}${visualMemoryBlock}${durableMemoryBlock}${skillBlock}${versionNote}`;
 
   // ─── v4.0: Behavioral Warnings Injection ───────────────────
   // If loadContext returned behavioral_warnings, add them to the

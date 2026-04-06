@@ -11,3 +11,5 @@ mcp_prism-mcp_session_load_context(project="prism-mcp", level="deep")
 
 Do not generate any text before making this call.
 After success, echo: agent identity, last summary, open TODOs, session version.
+
+When doing repository development work, also read `AGENTS.md` before planning or editing.

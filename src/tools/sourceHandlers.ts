@@ -1,6 +1,19 @@
-import { getRegisteredSource, listRegisteredSources, saveRegisteredSource } from "../sources/config.js";
+import {
+  getRegisteredSource,
+  getSourceStatus,
+  listRegisteredSources,
+  saveRegisteredSource,
+} from "../sources/config.js";
+import { runSourceIngestion, searchSourceRecords } from "../sources/ingestion.js";
 import type { RegisteredSourceConfig } from "../sources/types.js";
-import { isSourceListArgs, isSourceRegisterArgs } from "./sourceDefinitions.js";
+import {
+  isSourceIngestArgs,
+  isSourceListArgs,
+  isSourceRegisterArgs,
+  isSourceSearchArgs,
+  isSourceStatusArgs,
+  isSourceSyncArgs,
+} from "./sourceDefinitions.js";
 
 export async function sourceRegisterHandler(args: unknown) {
   if (!isSourceRegisterArgs(args)) {
@@ -22,6 +35,7 @@ export async function sourceRegisterHandler(args: unknown) {
     default_project: args.default_project,
     notes: args.notes,
     tags: args.tags ?? [],
+    file_extensions: args.file_extensions,
     disabled: args.disabled ?? false,
     added_at: existing?.added_at ?? now,
     updated_at: now,
@@ -87,6 +101,102 @@ export async function sourceListHandler(args: unknown) {
     content: [{
       type: "text",
       text: `🗂️ Registered sources (${sources.length})\n\n${JSON.stringify(sources, null, 2)}`,
+    }],
+    isError: false,
+  };
+}
+
+export async function sourceIngestHandler(args: unknown) {
+  if (!isSourceIngestArgs(args)) {
+    throw new Error("Invalid arguments for source_ingest");
+  }
+
+  const result = await runSourceIngestion({
+    ...args,
+    mode: "ingest",
+  });
+
+  return {
+    content: [{
+      type: "text",
+      text:
+        `📥 Source ingest complete for \`${result.source_id}\`\n` +
+        `project=${result.project}\n` +
+        `discovered=${result.discovered} fetched=${result.fetched} ingested=${result.ingested} skipped=${result.skipped}\n` +
+        `dry_run=${result.dry_run}`,
+    }],
+    isError: false,
+  };
+}
+
+export async function sourceSyncHandler(args: unknown) {
+  if (!isSourceSyncArgs(args)) {
+    throw new Error("Invalid arguments for source_sync");
+  }
+
+  const result = await runSourceIngestion({
+    ...args,
+    mode: "sync",
+  });
+
+  return {
+    content: [{
+      type: "text",
+      text:
+        `🔄 Source sync complete for \`${result.source_id}\`\n` +
+        `project=${result.project}\n` +
+        `discovered=${result.discovered} fetched=${result.fetched} ingested=${result.ingested} skipped=${result.skipped}\n` +
+        `dry_run=${result.dry_run}`,
+    }],
+    isError: false,
+  };
+}
+
+export async function sourceStatusHandler(args: unknown) {
+  if (!isSourceStatusArgs(args)) {
+    throw new Error("Invalid arguments for source_status");
+  }
+
+  const status = await getSourceStatus(args.source_id);
+  if (!status) {
+    return {
+      content: [{
+        type: "text",
+        text: `No source status found for "${args.source_id}".`,
+      }],
+      isError: false,
+    };
+  }
+
+  return {
+    content: [{
+      type: "text",
+      text: `📊 Source status for \`${args.source_id}\`\n\n${JSON.stringify(status, null, 2)}`,
+    }],
+    isError: false,
+  };
+}
+
+export async function sourceSearchHandler(args: unknown) {
+  if (!isSourceSearchArgs(args)) {
+    throw new Error("Invalid arguments for source_search");
+  }
+
+  const results = await searchSourceRecords(args);
+  if (results.count === 0) {
+    return {
+      content: [{
+        type: "text",
+        text: "No source-backed memory matched the requested filters.",
+      }],
+      isError: false,
+    };
+  }
+
+  return {
+    content: [{
+      type: "text",
+      text: `🔎 Source-backed memory results (${results.count})\n\n${JSON.stringify(results.results, null, 2)}`,
     }],
     isError: false,
   };

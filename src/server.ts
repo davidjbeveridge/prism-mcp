@@ -109,6 +109,10 @@ import {
   RESEARCH_PAPER_ANALYSIS_TOOL,
   SOURCE_REGISTER_TOOL,
   SOURCE_LIST_TOOL,
+  SOURCE_INGEST_TOOL,
+  SOURCE_SYNC_TOOL,
+  SOURCE_STATUS_TOOL,
+  SOURCE_SEARCH_TOOL,
   webSearchHandler,
   braveWebSearchCodeModeHandler,
   localSearchHandler,
@@ -118,6 +122,10 @@ import {
   researchPaperAnalysisHandler,
   sourceRegisterHandler,
   sourceListHandler,
+  sourceIngestHandler,
+  sourceSyncHandler,
+  sourceStatusHandler,
+  sourceSearchHandler,
 } from "./tools/index.js";
 
 // Session memory tools — only used if Supabase is configured
@@ -227,6 +235,10 @@ const BASE_TOOLS: Tool[] = [
   RESEARCH_PAPER_ANALYSIS_TOOL,       // gemini_research_paper_analysis — paper analysis
   SOURCE_REGISTER_TOOL,               // source_register — persist reusable source definitions
   SOURCE_LIST_TOOL,                   // source_list — inspect registered sources
+  SOURCE_INGEST_TOOL,                 // source_ingest — one-shot ingestion from a registered source
+  SOURCE_SYNC_TOOL,                   // source_sync — checkpointed incremental ingestion
+  SOURCE_STATUS_TOOL,                 // source_status — inspect source sync state
+  SOURCE_SEARCH_TOOL,                 // source_search — search source-backed memory
 ];
 
 // ─── v4.1 FIX: Build Session Memory Tools dynamically ────────
@@ -796,6 +808,18 @@ export function createServer() {
 
           case "source_list":
             result = await sourceListHandler(args); break;
+
+          case "source_ingest":
+            result = await sourceIngestHandler(args); break;
+
+          case "source_sync":
+            result = await sourceSyncHandler(args); break;
+
+          case "source_status":
+            result = await sourceStatusHandler(args); break;
+
+          case "source_search":
+            result = await sourceSearchHandler(args); break;
 
           // ── Session Memory Tools (only callable when Supabase is configured) ──
           // REVIEWER NOTE: Even though these tools won't appear in the

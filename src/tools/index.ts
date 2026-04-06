@@ -21,8 +21,28 @@
 // Handlers = the actual implementation logic
 export { WEB_SEARCH_TOOL, BRAVE_WEB_SEARCH_CODE_MODE_TOOL, LOCAL_SEARCH_TOOL, BRAVE_LOCAL_SEARCH_CODE_MODE_TOOL, CODE_MODE_TRANSFORM_TOOL, BRAVE_ANSWERS_TOOL, RESEARCH_PAPER_ANALYSIS_TOOL } from "./definitions.js";
 export { webSearchHandler, braveWebSearchCodeModeHandler, localSearchHandler, braveLocalSearchCodeModeHandler, codeModeTransformHandler, braveAnswersHandler, researchPaperAnalysisHandler } from "./handlers.js";
-export { SOURCE_REGISTER_TOOL, SOURCE_LIST_TOOL, isSourceRegisterArgs, isSourceListArgs } from "./sourceDefinitions.js";
-export { sourceRegisterHandler, sourceListHandler } from "./sourceHandlers.js";
+export {
+  SOURCE_REGISTER_TOOL,
+  SOURCE_LIST_TOOL,
+  SOURCE_INGEST_TOOL,
+  SOURCE_SYNC_TOOL,
+  SOURCE_STATUS_TOOL,
+  SOURCE_SEARCH_TOOL,
+  isSourceRegisterArgs,
+  isSourceListArgs,
+  isSourceIngestArgs,
+  isSourceSyncArgs,
+  isSourceStatusArgs,
+  isSourceSearchArgs,
+} from "./sourceDefinitions.js";
+export {
+  sourceRegisterHandler,
+  sourceListHandler,
+  sourceIngestHandler,
+  sourceSyncHandler,
+  sourceStatusHandler,
+  sourceSearchHandler,
+} from "./sourceHandlers.js";
 
 // ── Session Memory Tools (Optional) ──
 // These tools are only active when Supabase is configured (SUPABASE_URL + SUPABASE_KEY).

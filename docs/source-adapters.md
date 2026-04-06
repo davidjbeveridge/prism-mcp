@@ -54,17 +54,32 @@ At minimum provenance should capture:
 - workspace or tenant hint when available
 - retrieval mode used to access the data
 
-## Registration and Sync
+## Current Runtime
 
-The first implementation stores source registrations in config storage so the fork can ship core abstractions without immediate SQLite/Supabase schema changes.
+The current implementation keeps source runtime state out of the core ledger schema.
+Registrations, sync checkpoints, and source index records all live in config storage so the fork can ship the ingestion runtime without an immediate SQLite/Supabase migration.
 
-The expected lifecycle is:
+The current lifecycle is:
 
 1. register a source definition
 2. inspect registered sources
-3. fetch and normalize source items
-4. ingest them into Prism memory
-5. later extend to incremental sync
+3. ingest explicit items through `source_ingest`
+4. run incremental refresh through `source_sync`
+5. inspect stored sync state through `source_status`
+6. search source-backed memory through `source_search`
+
+Ingested content is still written into the existing session ledger so it participates in Prism memory. Source-specific provenance and dedupe state are tracked in sidecar records keyed by source item id.
+
+## Proving Adapters
+
+This branch ships two proving adapters:
+
+- `local_files`
+- `generic_http`
+
+`local_files` supports transcript-style ingestion from explicit paths or a configured root path with extension filtering and timestamp-based sync.
+
+`generic_http` supports explicit locators or a configured base locator and provides a minimal scaffold for future API-backed adapters.
 
 ## Fork Boundary
 

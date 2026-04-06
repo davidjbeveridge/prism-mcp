@@ -107,6 +107,8 @@ import {
   CODE_MODE_TRANSFORM_TOOL,
   BRAVE_ANSWERS_TOOL,
   RESEARCH_PAPER_ANALYSIS_TOOL,
+  SOURCE_REGISTER_TOOL,
+  SOURCE_LIST_TOOL,
   webSearchHandler,
   braveWebSearchCodeModeHandler,
   localSearchHandler,
@@ -114,6 +116,8 @@ import {
   codeModeTransformHandler,
   braveAnswersHandler,
   researchPaperAnalysisHandler,
+  sourceRegisterHandler,
+  sourceListHandler,
 } from "./tools/index.js";
 
 // Session memory tools — only used if Supabase is configured
@@ -217,6 +221,8 @@ const BASE_TOOLS: Tool[] = [
   CODE_MODE_TRANSFORM_TOOL,           // code_mode_transform — universal post-processing
   BRAVE_ANSWERS_TOOL,                 // brave_answers — AI-grounded answers
   RESEARCH_PAPER_ANALYSIS_TOOL,       // gemini_research_paper_analysis — paper analysis
+  SOURCE_REGISTER_TOOL,               // source_register — persist reusable source definitions
+  SOURCE_LIST_TOOL,                   // source_list — inspect registered sources
 ];
 
 // ─── v4.1 FIX: Build Session Memory Tools dynamically ────────
@@ -778,6 +784,12 @@ export function createServer() {
 
           case "gemini_research_paper_analysis":
             result = await researchPaperAnalysisHandler(args); break;
+
+          case "source_register":
+            result = await sourceRegisterHandler(args); break;
+
+          case "source_list":
+            result = await sourceListHandler(args); break;
 
           // ── Session Memory Tools (only callable when Supabase is configured) ──
           // REVIEWER NOTE: Even though these tools won't appear in the

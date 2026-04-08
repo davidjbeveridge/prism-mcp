@@ -1,0 +1,57 @@
+{
+  "client_profile_id": "__SET_ME__",
+  "source_id": "cms-content",
+  "connector_name": "generic_http",
+  "source_kind": "http",
+  "execution_mode": "http_api",
+  "incremental_mode": "cursor_token",
+  "auth_mode": "token",
+  "description": "Template for CMS or internal content APIs such as Webflow- or Dura-style services.",
+  "base_locator": "https://api.__SET_ME__",
+  "default_project": "knowledge-ingest",
+  "tags": ["cms", "content-api", "template"],
+  "enabled": true,
+  "auth_config": {
+    "token": "__SET_ME__"
+  },
+  "discovery": {
+    "locator_template": "{{source.base_locator}}/content?limit=25&cursor={{checkpoint.cursor}}",
+    "method": "GET",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer {{source.auth_config.token}}"
+    },
+    "payload_format": "json",
+    "array_path": "items",
+    "cursor_path": "next_cursor"
+  },
+  "fetch": {
+    "locator_template": "{{source.base_locator}}/content/{{item.id}}",
+    "method": "GET",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer {{source.auth_config.token}}"
+    },
+    "payload_format": "json"
+  },
+  "normalize": {
+    "source_item_id_path": "id",
+    "locator_path": "url",
+    "title_path": "title",
+    "body_path": "content.body",
+    "created_at_path": "created_at",
+    "updated_at_path": "updated_at",
+    "author_path": "author.name",
+    "editor_path": "editor.name",
+    "metadata_paths": {
+      "collection": "collection",
+      "locale": "locale",
+      "status": "status"
+    },
+    "source_type": "text/html"
+  },
+  "static_metadata": {
+    "system": "generic-cms",
+    "adapt_for": "Webflow or Dura-style APIs"
+  }
+}

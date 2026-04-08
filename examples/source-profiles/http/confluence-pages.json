@@ -1,0 +1,58 @@
+{
+  "client_profile_id": "__SET_ME__",
+  "source_id": "confluence-pages",
+  "connector_name": "generic_http",
+  "source_kind": "http",
+  "execution_mode": "http_api",
+  "incremental_mode": "cursor_token",
+  "auth_mode": "token",
+  "description": "Ingest Confluence Cloud pages through the REST API.",
+  "base_locator": "https://__SET_ME__.atlassian.net/wiki",
+  "default_project": "knowledge-ingest",
+  "tags": ["confluence", "docs", "enterprise"],
+  "enabled": true,
+  "auth_config": {
+    "token": "__SET_ME__"
+  },
+  "provenance_defaults": {
+    "workspace_name": "Confluence"
+  },
+  "discovery": {
+    "locator_template": "{{source.base_locator}}/api/v2/pages?limit=25",
+    "method": "GET",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer {{source.auth_config.token}}"
+    },
+    "payload_format": "json",
+    "array_path": "results",
+    "cursor_path": "_links.next"
+  },
+  "fetch": {
+    "locator_template": "{{source.base_locator}}/api/v2/pages/{{item.id}}?body-format=storage",
+    "method": "GET",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer {{source.auth_config.token}}"
+    },
+    "payload_format": "json"
+  },
+  "normalize": {
+    "source_item_id_path": "id",
+    "locator_template": "{{source.base_locator}}{{item._links.webui}}",
+    "title_path": "title",
+    "body_path": "body.storage.value",
+    "created_at_path": "createdAt",
+    "updated_at_path": "version.createdAt",
+    "metadata_paths": {
+      "space_id": "spaceId",
+      "status": "status",
+      "version": "version.number"
+    },
+    "source_type": "text/html"
+  },
+  "static_metadata": {
+    "system": "confluence-cloud",
+    "content_class": "page"
+  }
+}

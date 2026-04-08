@@ -177,7 +177,12 @@ Core source tools:
 - `source_preview`
 - `source_bridge_claim` / `source_bridge_submit`
 
-See [docs/source-adapters.md](docs/source-adapters.md) for the declarative profile model, bridge companion contract, sync semantics, and export behavior.
+Operator entrypoints:
+
+- [docs/source-adapters.md](docs/source-adapters.md) for the declarative profile model, bridge contract, sync semantics, and export behavior
+- [docs/source-profile-recipes.md](docs/source-profile-recipes.md) for concrete integration recipes
+- [docs/mcp-bridge-companion.md](docs/mcp-bridge-companion.md) for the local bridge companion flow
+- [examples/source-profiles/README.md](examples/source-profiles/README.md) for copy-paste example profiles
 
 ---
 

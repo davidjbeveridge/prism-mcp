@@ -1,0 +1,35 @@
+{
+  "client_profile_id": "__SET_ME__",
+  "source_id": "zoom-transcripts",
+  "connector_name": "local_files",
+  "source_kind": "filesystem",
+  "execution_mode": "filesystem",
+  "incremental_mode": "timestamp_locator",
+  "auth_mode": "preauthenticated",
+  "description": "Ingest local Zoom transcript exports from a desktop or synced folder.",
+  "root_path": "__SET_ME__",
+  "default_project": "knowledge-ingest",
+  "tags": ["zoom", "transcript", "meetings"],
+  "enabled": true,
+  "file_extensions": [".txt", ".vtt", ".md"],
+  "discovery": {
+    "roots": ["__SET_ME__"],
+    "allowed_extensions": [".txt", ".vtt", ".md"]
+  },
+  "normalize": {
+    "source_item_id_template": "{{item.path}}",
+    "locator_template": "{{item.path}}",
+    "title_template": "{{item.path}}",
+    "body_path": "body_text",
+    "created_at_path": "updated_at",
+    "updated_at_path": "updated_at",
+    "metadata_paths": {
+      "path": "path"
+    },
+    "source_type": "text/plain"
+  },
+  "static_metadata": {
+    "channel": "zoom",
+    "category": "transcript"
+  }
+}

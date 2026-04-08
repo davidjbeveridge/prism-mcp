@@ -1,5 +1,16 @@
 # RFC 002: Source Adapter Core
 
+## Historical Note
+
+This RFC captures the original direction for source ingestion. The shipped implementation in this fork moved to a generic declarative source platform plus operator recipes instead of adding provider-specific adapters directly to Prism.
+
+Current operator-facing references:
+
+- `docs/source-adapters.md`
+- `docs/source-profile-recipes.md`
+- `docs/mcp-bridge-companion.md`
+- `examples/source-profiles/README.md`
+
 ## Summary
 
 Prism needs a generic source ingestion architecture that supports enterprise APIs, CLI-backed sources, and filesystem-backed documents without hard-coding provider logic into Web Scholar or one-off import paths.
@@ -46,6 +57,6 @@ The first implementation slice should:
 ## Follow-On Work
 
 - ingest and sync tools
-- adapter implementations for Confluence, Google Drive, Slack, and local files
+- provider recipes for Confluence, Google Drive, Slack, `gh`, and local files
 - generic HTTP adapter helpers
 - provenance-aware search and export integration

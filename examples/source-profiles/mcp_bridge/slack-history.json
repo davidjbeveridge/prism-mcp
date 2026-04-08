@@ -1,0 +1,40 @@
+{
+  "client_profile_id": "__SET_ME__",
+  "source_id": "slack-history",
+  "connector_name": "mcp_bridge",
+  "source_kind": "mcp_bridge",
+  "execution_mode": "http_api",
+  "incremental_mode": "cursor_token",
+  "auth_mode": "external_helper",
+  "description": "Bridge Slack message history through a local companion and external MCP or CLI wrapper.",
+  "default_project": "knowledge-ingest",
+  "tags": ["slack", "messages", "bridge"],
+  "enabled": true,
+  "discovery": {
+    "tool_name": "slack_history_export",
+    "arguments": {
+      "channel_id": "{{source.static_metadata.channel_id}}",
+      "cursor": "{{checkpoint.cursor}}",
+      "limit": "200"
+    },
+    "payload_format": "json",
+    "array_path": "messages",
+    "cursor_path": "response_metadata.next_cursor"
+  },
+  "normalize": {
+    "source_item_id_path": "ts",
+    "locator_template": "slack://{{source.static_metadata.workspace}}/{{source.static_metadata.channel_id}}/{{item.ts}}",
+    "title_template": "Slack message {{item.ts}}",
+    "body_path": "text",
+    "author_path": "user",
+    "metadata_paths": {
+      "thread_ts": "thread_ts"
+    },
+    "source_type": "slack/message"
+  },
+  "static_metadata": {
+    "workspace": "__SET_ME__",
+    "channel_id": "__SET_ME__",
+    "channel_name": "__SET_ME__"
+  }
+}

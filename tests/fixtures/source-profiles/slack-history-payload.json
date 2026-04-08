@@ -1,0 +1,13 @@
+{
+  "messages": [
+    {
+      "ts": "1712572800.100000",
+      "text": "Deploy checklist approved.",
+      "user": "U12345",
+      "thread_ts": "1712572800.100000"
+    }
+  ],
+  "response_metadata": {
+    "next_cursor": "cursor-2"
+  }
+}

@@ -2,6 +2,12 @@
 
 This document describes the current generic source platform in Prism. The goal is to let MCP clients wire real data sources into Prism memory without adding provider-specific adapters to Prism itself.
 
+See also:
+
+- [`docs/source-profile-recipes.md`](./source-profile-recipes.md) for operator recipes
+- [`docs/mcp-bridge-companion.md`](./mcp-bridge-companion.md) for the bridge companion flow
+- [`examples/source-profiles/README.md`](../examples/source-profiles/README.md) for copy-paste example profiles
+
 ## Goals
 
 - Support local, API-backed, CLI-backed, and bridged sources through one declarative profile model.
@@ -220,6 +226,8 @@ Bridge tools:
 - `source_bridge_submit`
 
 `source_preview` runs discovery and normalization without writing memory. It is the primary debugging surface for client-authored source profiles.
+
+For ready-to-adapt example profiles, start in [`examples/source-profiles/`](../examples/source-profiles/README.md).
 
 ## Search and Export
 

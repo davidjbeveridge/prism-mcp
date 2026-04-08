@@ -1,0 +1,45 @@
+{
+  "client_profile_id": "__SET_ME__",
+  "source_id": "github-gh-search",
+  "connector_name": "generic_cli",
+  "source_kind": "cli",
+  "execution_mode": "cli_command",
+  "incremental_mode": "full_scan_dedup",
+  "auth_mode": "preauthenticated",
+  "description": "Search GitHub issues or PRs through the trusted local gh CLI.",
+  "default_project": "knowledge-ingest",
+  "tags": ["github", "gh", "issues", "pull-requests"],
+  "enabled": true,
+  "discovery": {
+    "command": "gh",
+    "args": [
+      "search",
+      "issues",
+      "--repo",
+      "__SET_ME__",
+      "--limit",
+      "25",
+      "--json",
+      "number,title,body,url,createdAt,updatedAt,author"
+    ],
+    "payload_format": "json"
+  },
+  "normalize": {
+    "source_item_id_path": "number",
+    "locator_path": "url",
+    "title_path": "title",
+    "body_path": "body",
+    "created_at_path": "createdAt",
+    "updated_at_path": "updatedAt",
+    "author_path": "author.login",
+    "metadata_paths": {
+      "number": "number",
+      "author_login": "author.login"
+    },
+    "source_type": "github/issue"
+  },
+  "static_metadata": {
+    "system": "github-cli",
+    "query_mode": "search-issues"
+  }
+}

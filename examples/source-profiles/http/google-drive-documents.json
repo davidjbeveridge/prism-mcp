@@ -1,0 +1,57 @@
+{
+  "client_profile_id": "__SET_ME__",
+  "source_id": "google-drive-documents",
+  "connector_name": "generic_http",
+  "source_kind": "http",
+  "execution_mode": "http_api",
+  "incremental_mode": "timestamp_locator",
+  "auth_mode": "token",
+  "description": "Ingest Google Docs by listing Drive files and exporting them as plain text.",
+  "base_locator": "https://www.googleapis.com/drive/v3",
+  "default_project": "knowledge-ingest",
+  "tags": ["google-drive", "docs", "documents"],
+  "enabled": true,
+  "auth_config": {
+    "token": "__SET_ME__"
+  },
+  "provenance_defaults": {
+    "workspace_name": "Google Drive"
+  },
+  "discovery": {
+    "locator_template": "{{source.base_locator}}/files?q=mimeType='application/vnd.google-apps.document'&fields=files(id,name,createdTime,modifiedTime,webViewLink,owners(displayName))&pageSize=25",
+    "method": "GET",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer {{source.auth_config.token}}"
+    },
+    "payload_format": "json",
+    "array_path": "files"
+  },
+  "fetch": {
+    "locator_template": "{{source.base_locator}}/files/{{item.id}}/export?mimeType=text/plain",
+    "method": "GET",
+    "headers": {
+      "Accept": "text/plain",
+      "Authorization": "Bearer {{source.auth_config.token}}"
+    },
+    "payload_format": "text"
+  },
+  "normalize": {
+    "source_item_id_path": "id",
+    "locator_path": "webViewLink",
+    "title_path": "name",
+    "body_template": "{{fetch}}",
+    "created_at_path": "createdTime",
+    "updated_at_path": "modifiedTime",
+    "author_path": "owners.0.displayName",
+    "metadata_paths": {
+      "file_id": "id",
+      "owner": "owners.0.displayName"
+    },
+    "source_type": "text/plain"
+  },
+  "static_metadata": {
+    "system": "google-drive",
+    "mime_family": "google-doc"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "prism": {
+    "command": "node",
+    "args": ["dist/server.js"],
+    "env": {}
+  },
+  "claimed_by": "operator-bridge-companion",
+  "claim_limit": 5,
+  "poll_interval_seconds": 10,
+  "tools": [
+    {
+      "tool_name": "slack_history_export",
+      "command": ["python3", "/absolute/path/to/slack_history_wrapper.py"],
+      "payload_format": "json",
+      "env": {
+        "SLACK_EXPORT_MODE": "history"
+      }
+    }
+  ]
+}

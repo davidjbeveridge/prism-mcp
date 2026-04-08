@@ -47,6 +47,21 @@ export async function listDurableMemoryIds(project?: string): Promise<string[]> 
     .flatMap(([, value]) => parseRecord(value).entry_ids);
 }
 
+export async function listDurableMemoryRecords(project?: string): Promise<Record<string, DurableMemoryRecord>> {
+  if (project) {
+    const raw = await getSetting(projectKey(project), "");
+    return { [project]: parseRecord(raw) };
+  }
+
+  const settings = await getAllSettings();
+  return Object.entries(settings)
+    .filter(([key]) => key.startsWith(DURABLE_MEMORY_PREFIX))
+    .reduce<Record<string, DurableMemoryRecord>>((acc, [key, value]) => {
+      acc[key.slice(DURABLE_MEMORY_PREFIX.length)] = parseRecord(value);
+      return acc;
+    }, {});
+}
+
 export async function pinDurableMemory(project: string, entryId: string): Promise<boolean> {
   const raw = await getSetting(projectKey(project), "");
   const record = parseRecord(raw);

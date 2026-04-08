@@ -27,6 +27,7 @@ Works with **Claude Desktop · Claude Code · Cursor · Windsurf · Cline · Gem
 - [The Magic Moment](#the-magic-moment)
 - [Setup Guides](#setup-guides)
 - [Universal Import: Bring Your History](#universal-import-bring-your-history)
+- [Generic Source Platform](#-generic-source-platform)
 - [What Makes Prism Different](#what-makes-prism-different)
 - [Cognitive Architecture (v7.8)](#-cognitive-architecture-v78)
 - [Data Privacy & Egress](#data-privacy--egress)
@@ -152,6 +153,31 @@ Then open `http://localhost:3001` instead.
 > ```
 >
 > **Your agent remembers everything.** No re-uploading files. No re-explaining decisions.
+
+---
+
+## 🔌 Generic Source Platform
+
+Prism includes a generic source platform for bringing external knowledge into the same searchable memory substrate as session logs, research, and durable memory.
+
+Supported source kinds:
+
+- `filesystem`
+- `http`
+- `cli`
+- `mcp_bridge`
+
+This lets MCP clients configure integrations without adding provider-specific adapters to Prism itself. Local files can be ingested directly, HTTP APIs and trusted local CLIs can be described declaratively, and locked-down systems can be integrated through a cooperative `mcp_bridge` companion flow.
+
+Core source tools:
+
+- `source_register` / `source_list`
+- `source_profile_register` / `source_profile_list` / `source_profile_promote` / `source_profile_delete`
+- `source_ingest` / `source_sync` / `source_status` / `source_search`
+- `source_preview`
+- `source_bridge_claim` / `source_bridge_submit`
+
+See [docs/source-adapters.md](docs/source-adapters.md) for the declarative profile model, bridge companion contract, sync semantics, and export behavior.
 
 ---
 
@@ -786,6 +812,25 @@ Prism ships 30+ tools, but **90% of your workflow uses just three:**
 | `session_export_memory` | Full export (JSON, Markdown, or Obsidian vault `.zip` with `[[Wikilinks]]`) |
 | `session_health_check` | Brain integrity scan + auto-repair (`fsck`) |
 | `deep_storage_purge` | Reclaim ~90% vector storage (v5.1) |
+
+</details>
+
+<details>
+<summary><strong>Generic Source Platform (11 tools)</strong></summary>
+
+| Tool | Purpose |
+|------|---------|
+| `source_register` / `source_list` | Manage shared source registrations |
+| `source_profile_register` | Register or update a client-scoped declarative source profile |
+| `source_profile_list` | Inspect source profiles under a client profile |
+| `source_profile_promote` | Promote a client-scoped profile into the shared registry |
+| `source_profile_delete` | Remove a client-scoped source profile and its runtime state |
+| `source_ingest` | Run one-shot ingestion for a configured source |
+| `source_sync` | Run incremental sync using stored checkpoints |
+| `source_status` | Inspect checkpoints, last results, and failures |
+| `source_search` | Search source-backed memory with provenance filters |
+| `source_preview` | Preview discovery and normalization without writing memory |
+| `source_bridge_claim` / `source_bridge_submit` | Cooperative polling bridge for external MCP-backed integrations |
 
 </details>
 

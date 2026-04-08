@@ -37,6 +37,7 @@ describe("source registry tools", () => {
     const result = await sourceRegisterHandler({
       source_id: "confluence-main",
       connector_name: "confluence",
+      source_kind: "http",
       execution_mode: "http_api",
       auth_mode: "oauth",
       base_locator: "https://example.atlassian.net/wiki",
@@ -65,6 +66,7 @@ describe("source registry tools", () => {
     await sourceRegisterHandler({
       source_id: "slack-sec",
       connector_name: "slack",
+      source_kind: "cli",
       execution_mode: "cli_command",
       auth_mode: "external_helper",
       command: "claude slack export",
@@ -80,6 +82,7 @@ describe("source registry tools", () => {
       {
         source_id: "drive-team",
         connector_name: "google_drive",
+        source_kind: "http",
         execution_mode: "http_api",
         auth_mode: "oauth",
         added_at: "2026-04-01T00:00:00.000Z",
@@ -88,6 +91,7 @@ describe("source registry tools", () => {
       {
         source_id: "old-slack",
         connector_name: "slack",
+        source_kind: "cli",
         execution_mode: "cli_command",
         auth_mode: "external_helper",
         disabled: true,
@@ -108,6 +112,7 @@ describe("source registry tools", () => {
       {
         source_id: "jira-api",
         connector_name: "jira",
+        source_kind: "http",
         execution_mode: "http_api",
         auth_mode: "token",
         added_at: "2026-04-01T00:00:00.000Z",
@@ -116,6 +121,7 @@ describe("source registry tools", () => {
       {
         source_id: "transcripts",
         connector_name: "local_files",
+        source_kind: "filesystem",
         execution_mode: "filesystem",
         auth_mode: "preauthenticated",
         added_at: "2026-04-01T00:00:00.000Z",
@@ -132,16 +138,46 @@ describe("source registry tools", () => {
     expect(result.content[0].text).not.toContain("jira-api");
   });
 
+  it("supports source kind filters", async () => {
+    listRegisteredSourcesMock.mockResolvedValue([
+      {
+        source_id: "bridge-source",
+        connector_name: "mcp_bridge",
+        source_kind: "mcp_bridge",
+        execution_mode: "http_api",
+        auth_mode: "external_helper",
+        added_at: "2026-04-01T00:00:00.000Z",
+        updated_at: "2026-04-01T00:00:00.000Z",
+      },
+      {
+        source_id: "cli-source",
+        connector_name: "generic_cli",
+        source_kind: "cli",
+        execution_mode: "cli_command",
+        auth_mode: "preauthenticated",
+        added_at: "2026-04-01T00:00:00.000Z",
+        updated_at: "2026-04-01T00:00:00.000Z",
+      },
+    ]);
+
+    const result = await sourceListHandler({ source_kind: "mcp_bridge" });
+
+    expect(result.content[0].text).toContain("bridge-source");
+    expect(result.content[0].text).not.toContain("cli-source");
+  });
+
   it("type guards accept valid source args", () => {
     expect(isSourceRegisterArgs({
       source_id: "local-transcripts",
       connector_name: "local_files",
+      source_kind: "filesystem",
       execution_mode: "filesystem",
       auth_mode: "preauthenticated",
       tags: ["transcripts"],
     })).toBe(true);
 
     expect(isSourceListArgs({
+      source_kind: "http",
       execution_mode: "http_api",
       include_disabled: true,
     })).toBe(true);

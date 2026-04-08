@@ -1,15 +1,14 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { glob, readdir, readFile, stat } from "node:fs/promises";
 import { basename, extname, join, resolve } from "node:path";
 import type {
-  NormalizedSourceDocument,
   RegisteredSourceConfig,
   SourceAdapter,
   SourceCheckpoint,
   SourceDiscoveredItem,
   SourceDiscoveryRequest,
   SourceFetchedItem,
-  SourceProvenance,
 } from "./types.js";
+import { buildNormalizedSourceDocument } from "./declarative.js";
 
 const DEFAULT_FILE_EXTENSIONS = [".md", ".txt", ".log", ".json", ".csv"];
 
@@ -30,20 +29,14 @@ async function walkFiles(rootPath: string): Promise<string[]> {
 }
 
 function allowedExtensions(config: RegisteredSourceConfig): string[] {
-  const configured = config.file_extensions?.filter(Boolean) ?? [];
+  const configured = config.discovery?.allowed_extensions?.filter(Boolean)
+    ?? config.file_extensions?.filter(Boolean)
+    ?? [];
   return configured.length > 0 ? configured : DEFAULT_FILE_EXTENSIONS;
 }
 
 function matchesExtension(filePath: string, extensions: string[]): boolean {
   return extensions.includes(extname(filePath).toLowerCase());
-}
-
-function shouldIncludeByCheckpoint(updatedAt: string | undefined, checkpoint?: SourceCheckpoint): boolean {
-  if (!checkpoint?.last_synced_at || !updatedAt) return true;
-  if (updatedAt > checkpoint.last_synced_at) return true;
-  if (updatedAt < checkpoint.last_synced_at) return false;
-  if (!checkpoint.last_item_locator) return true;
-  return true;
 }
 
 function compareDiscoveredItems(a: SourceDiscoveredItem, b: SourceDiscoveredItem): number {
@@ -52,32 +45,29 @@ function compareDiscoveredItems(a: SourceDiscoveredItem, b: SourceDiscoveredItem
   return a.locator.localeCompare(b.locator);
 }
 
-function buildProvenance(
-  config: RegisteredSourceConfig,
-  filePath: string
-): SourceProvenance {
-  return {
-    system: config.connector_name,
-    source_type: "text/plain",
-    locator: filePath,
-    workspace_id: config.provenance_defaults?.workspace_id,
-    workspace_name: config.provenance_defaults?.workspace_name,
-    author: config.provenance_defaults?.author,
-    editor: config.provenance_defaults?.editor,
-    retrieval_mode: "filesystem",
-  };
-}
-
 export const filesystemSourceAdapter: SourceAdapter = {
   id: "local_files",
+  source_kind: "filesystem",
   execution_mode: "filesystem",
 
   async discover(config: RegisteredSourceConfig, request: SourceDiscoveryRequest): Promise<SourceDiscoveredItem[]> {
-    const paths = request.paths?.length
+    const explicitPaths = request.paths?.length
       ? request.paths.map((filePath) => resolve(filePath))
-      : config.root_path
-        ? await walkFiles(resolve(config.root_path))
-        : [];
+      : config.discovery?.paths?.map((filePath) => resolve(filePath)) || [];
+    const roots = config.discovery?.roots?.map((root) => resolve(root))
+      || (config.root_path ? [resolve(config.root_path)] : []);
+    const globs = config.discovery?.globs || [];
+    const rootFiles = (await Promise.all(roots.map((root) => walkFiles(root)))).flat();
+    const globFiles = (
+      await Promise.all(globs.map(async (pattern) => {
+        const matches: string[] = [];
+        for await (const match of glob(pattern)) {
+          matches.push(resolve(String(match)));
+        }
+        return matches;
+      }))
+    ).flat();
+    const paths = Array.from(new Set([...explicitPaths, ...rootFiles, ...globFiles]));
     const extensions = allowedExtensions(config);
     const discovered: SourceDiscoveredItem[] = [];
 
@@ -85,21 +75,34 @@ export const filesystemSourceAdapter: SourceAdapter = {
       if (!matchesExtension(filePath, extensions)) continue;
       const fileStat = await stat(filePath);
       const updated_at = fileStat.mtime.toISOString();
-      if (!shouldIncludeByCheckpoint(updated_at, request.checkpoint)) continue;
-      if (
-        request.checkpoint?.last_synced_at &&
-        updated_at === request.checkpoint.last_synced_at &&
-        request.checkpoint.last_item_locator &&
-        filePath <= request.checkpoint.last_item_locator
-      ) {
-        continue;
+      if (request.checkpoint?.last_synced_at) {
+        if (updated_at < request.checkpoint.last_synced_at) continue;
+        if (
+          updated_at === request.checkpoint.last_synced_at &&
+          request.checkpoint.last_item_locator &&
+          filePath <= request.checkpoint.last_item_locator
+        ) {
+          continue;
+        }
       }
+      if (
+        request.item_ids?.length &&
+        !request.item_ids.includes(filePath)
+      ) continue;
       discovered.push({
         item_id: filePath,
         locator: filePath,
         updated_at,
+        raw_item: {
+          path: filePath,
+          updated_at,
+        },
         metadata: {
           size_bytes: fileStat.size,
+          raw_item: {
+            path: filePath,
+            updated_at,
+          },
         },
       });
     }
@@ -113,6 +116,11 @@ export const filesystemSourceAdapter: SourceAdapter = {
     return {
       title: basename(item.locator),
       body_text: content,
+      raw_payload: {
+        title: basename(item.locator),
+        body_text: content,
+        locator: item.locator,
+      },
       source_type: "text/plain",
       updated_at: item.updated_at,
       sync_metadata: {
@@ -126,36 +134,14 @@ export const filesystemSourceAdapter: SourceAdapter = {
     item: SourceDiscoveredItem,
     fetched: SourceFetchedItem,
     projectOverride?: string
-  ): Promise<NormalizedSourceDocument> {
-    const now = new Date().toISOString();
-    return {
-      source_id: config.source_id,
-      source_item_id: item.item_id,
-      source_system: config.connector_name,
-      source_type: fetched.source_type || "text/plain",
-      project: projectOverride || config.default_project || config.source_id,
-      title: fetched.title || basename(item.locator),
-      body_text: fetched.body_text,
-      locator: item.locator,
-      created_at: fetched.created_at || item.updated_at || now,
-      updated_at: fetched.updated_at || item.updated_at || now,
-      retrieved_at: now,
-      tags: fetched.tags || config.tags || [],
-      provenance: {
-        ...buildProvenance(config, item.locator),
-        ...(fetched.provenance || {}),
-        locator: item.locator,
-        source_type: fetched.source_type || "text/plain",
-      },
-      sync_metadata: {
-        ...(fetched.sync_metadata || {}),
-        upstream_updated_at: fetched.updated_at || item.updated_at || now,
-        retrieved_at: now,
-      },
-    };
+  ) {
+    return buildNormalizedSourceDocument(config, item, fetched, projectOverride);
   },
 
-  buildCheckpoint(items: SourceDiscoveredItem[], previous?: SourceCheckpoint): SourceCheckpoint | undefined {
+  buildCheckpoint(config: RegisteredSourceConfig, items: SourceDiscoveredItem[], previous?: SourceCheckpoint): SourceCheckpoint | undefined {
+    if (config.incremental_mode === "none" || config.incremental_mode === "full_scan_dedup") {
+      return previous;
+    }
     if (items.length === 0) return previous;
     const latest = items.reduce((acc, item) => {
       if (!acc || compareDiscoveredItems(acc, item) <= 0) {

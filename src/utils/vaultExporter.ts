@@ -1,5 +1,19 @@
 import { redactSettings } from "../tools/commonHelpers.js";
 
+type VaultSourceRecord = {
+  ledger_entry_id: string;
+  source_id: string;
+  source_kind?: string;
+  source_system: string;
+  locator: string;
+  title?: string;
+  provenance?: {
+    author?: string;
+    editor?: string;
+    workspace_id?: string;
+  };
+};
+
 /**
  * Ensures filenames are safe for all filesystems.
  */
@@ -84,8 +98,39 @@ export function buildVaultDirectory(exportData: any): Record<string, Buffer> {
     addFile("Visual_Memory/Index.md", visualMd);
   }
 
+  // 3b. Source Records index
+  if (Array.isArray(d.source_records) && d.source_records.length > 0) {
+    let sourceMd = `# Source Records\n\n`;
+    for (const record of d.source_records) {
+      if (!record) continue;
+      sourceMd += `- **${record.title || record.source_id}**\n`;
+      sourceMd += `  - source_id: \`${record.source_id}\`\n`;
+      sourceMd += `  - kind: \`${record.source_kind || "unknown"}\`\n`;
+      sourceMd += `  - system: \`${record.source_system}\`\n`;
+      sourceMd += `  - locator: \`${record.locator}\`\n`;
+      if (record.provenance?.author || record.provenance?.editor || record.provenance?.workspace_id) {
+        sourceMd += `  - provenance: author=${record.provenance?.author || "-"}, editor=${record.provenance?.editor || "-"}, workspace=${record.provenance?.workspace_id || "-"}\n`;
+      }
+    }
+    addFile("Sources/Index.md", sourceMd);
+  }
+
+  if (d.durable_memory?.entry_ids?.length) {
+    let durableMd = `# Durable Memory\n\n`;
+    durableMd += `Updated: ${d.durable_memory.updated_at || "Unknown"}\n\n`;
+    d.durable_memory.entry_ids.forEach((entryId: string) => {
+      durableMd += `- \`${entryId}\`\n`;
+    });
+    addFile("Durable_Memory.md", durableMd);
+  }
+
   // 4. Ledger/ and Keywords/ processing
   const keywordMentions: Record<string, { sessionName: string, path: string }[]> = {};
+  const sourceRecordsByLedgerId = new Map<string, VaultSourceRecord>(
+    Array.isArray(d.source_records)
+      ? d.source_records.map((record: VaultSourceRecord) => [record.ledger_entry_id, record] as const)
+      : []
+  );
 
   // O(1) filename collision counter: key = "YYYY-MM-DD_slug", value = next suffix number
   const filenameCounters = new Map<string, number>();
@@ -119,6 +164,14 @@ export function buildVaultDirectory(exportData: any): Record<string, Buffer> {
       } else {
         content += `importance: 1\n`; // default fallback
       }
+      content += `durable: ${entry.durable ? "true" : "false"}\n`;
+      const sourceRecord = typeof entry.id === "string" ? sourceRecordsByLedgerId.get(entry.id) : null;
+      if (sourceRecord) {
+        content += `source_id: ${escapeYaml(sourceRecord.source_id || "")}\n`;
+        content += `source_kind: ${escapeYaml(sourceRecord.source_kind || "unknown")}\n`;
+        content += `source_system: ${escapeYaml(sourceRecord.source_system || "unknown")}\n`;
+        content += `source_locator: ${escapeYaml(sourceRecord.locator || "")}\n`;
+      }
       
       if (keywords.length > 0) {
         content += `tags: [${keywords.map((k: string) => escapeYaml(k)).join(", ")}]\n`;
@@ -130,6 +183,16 @@ export function buildVaultDirectory(exportData: any): Record<string, Buffer> {
 
       content += `# Session: ${dateStr}\n\n`;
       content += `**Summary:** ${entry.summary || "No summary"}\n\n`;
+      if (entry.durable) {
+        content += `**Durable Memory:** yes\n\n`;
+      }
+      if (sourceRecord) {
+        content += `## Source Context\n`;
+        content += `- Source ID: \`${sourceRecord.source_id}\`\n`;
+        content += `- Kind: \`${sourceRecord.source_kind || "unknown"}\`\n`;
+        content += `- System: \`${sourceRecord.source_system}\`\n`;
+        content += `- Locator: \`${sourceRecord.locator}\`\n\n`;
+      }
 
       if (Array.isArray(entry.todos) && entry.todos.length > 0) {
         content += `## Outstanding TODOs\n`;

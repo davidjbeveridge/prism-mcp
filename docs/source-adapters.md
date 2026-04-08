@@ -1,118 +1,273 @@
-# Source Adapters and Ingestion
+# Generic Source Platform
 
-This document defines the first source-ingestion architecture for Prism.
+This document describes the current generic source platform in Prism. The goal is to let MCP clients wire real data sources into Prism memory without adding provider-specific adapters to Prism itself.
 
 ## Goals
 
-- Support enterprise and local sources through a single adapter model.
-- Normalize HTTP API, CLI, and filesystem-backed sources into one canonical document shape.
-- Preserve provenance so source-backed knowledge remains auditable and searchable.
-- Keep generic core architecture upstream-friendly while allowing private adapters in a fork.
+- Support local, API-backed, CLI-backed, and bridged sources through one declarative profile model.
+- Keep ingestion, indexing, provenance, sync state, search, and export inside Prism.
+- Let MCP clients define provider integrations through client-scoped source profiles.
+- Keep durable memory explicit and manual. Source ingestion never auto-pins records.
 
-## Adapter Modes
+## Source Kinds
 
-Each source adapter declares one execution mode:
+Prism supports four generic source kinds:
 
-- `http_api`
-- `cli_command`
 - `filesystem`
+- `http`
+- `cli`
+- `mcp_bridge`
 
-Auth and execution are adapter-owned. The core does not impose a centralized auth framework.
+Execution behavior:
+
+- `filesystem`, `http`, and `cli` execute inside Prism.
+- `mcp_bridge` uses a cooperative polling bridge. Prism queues work, a client-side companion claims it, executes external MCP tools, and submits the results back for normalization and ingestion.
+
+## Declarative Source Profiles
+
+Both shared source registrations and client-scoped source profiles use the same declarative config shape.
+
+Core fields:
+
+- `source_id`
+- `client_profile_id` for client-scoped profiles
+- `connector_name`
+- `source_kind`
+- `execution_mode`
+- `incremental_mode`
+- `auth_mode`
+- `default_project`
+- `enabled`
+- `tags`
+- `auth_config`
+- `provenance_defaults`
+- `discovery`
+- `fetch`
+- `normalize`
+- `limits`
+- `timeouts`
+- `retry`
+- `static_metadata`
+
+Resolution order:
+
+1. client-scoped source profile when `client_profile_id` is provided
+2. shared source registration
+
+Promotion is supported from client profile to shared source registration.
+
+## Discovery, Fetch, and Normalize
+
+Profiles use three declarative sections:
+
+- `discovery`
+- `fetch`
+- `normalize`
+
+Supported payload formats:
+
+- `text`
+- `json`
+- `jsonl`
+
+Supported template placeholders:
+
+- `{{item.field}}`
+- `{{fetch.field}}`
+- `{{checkpoint.cursor}}`
+- `{{source.field}}`
+
+Templates are intentionally simple:
+
+- Mustache-style placeholders only
+- no expressions
+- no loops
+- no arbitrary code execution
+
+Selectors use dotted paths into parsed payload objects.
+
+### Discovery
+
+By source kind:
+
+- `filesystem`: `roots`, `paths`, `globs`, `allowed_extensions`
+- `http`: request method, headers, body template, `array_path`, optional `cursor_path`
+- `cli`: command, args, env, cwd, payload format, `array_path`, optional `cursor_path`
+- `mcp_bridge`: tool name, arguments template, payload format, `array_path`, optional `cursor_path`
+
+### Fetch
+
+Fetch is optional for every source kind.
+
+- If omitted, discovery output is treated as the full item payload.
+- If present, fetch templates can interpolate discovered item data.
+
+### Normalize
+
+Normalization maps raw discovery and fetch payloads into the canonical Prism source document:
+
+- `source_item_id_path` or `source_item_id_template`
+- `locator_path` or `locator_template`
+- `title_path` or `title_template`
+- `body_path` or `body_template`
+- `created_at_path`
+- `updated_at_path`
+- `author_path`
+- `editor_path`
+- `tags_path`
+- `metadata_paths`
+- `source_type`
+
+The normalized target is always full text plus structured provenance, not summaries.
 
 ## Canonical Source Document
 
-Every ingested source item should normalize into a document with:
+Every ingested record is normalized into a single shape:
 
-- stable source item id
-- source system id
-- source type
-- display title
-- normalized text body
-- source locator or URI
-- created and updated timestamps when available
-- provenance metadata
-- sync metadata for incremental refresh
-- tags or keywords
-- attachment or related-file metadata when available
+- `source_id`
+- `source_item_id`
+- `source_system`
+- `source_type`
+- `project`
+- `title`
+- `body_text`
+- `locator`
+- `created_at`
+- `updated_at`
+- `retrieved_at`
+- `tags`
+- `provenance`
+- `sync_metadata`
 
-## Provenance Model
-
-Provenance must be explicit and structured. It should be sufficient for:
-
-- Confluence pages
-- Google Drive files
-- Slack messages and threads
-- local transcript files
-- generic HTTP API records
-
-At minimum provenance should capture:
+Provenance is structured and queryable. It includes:
 
 - system
 - source type
 - locator
-- authorship/editor metadata when available
-- workspace or tenant hint when available
-- retrieval mode used to access the data
+- workspace id or name when available
+- author and editor when available
+- retrieval mode
+- adapter-specific metadata
 
-## Current Runtime
+## Incremental Sync Modes
 
-The current implementation keeps source runtime state out of the core ledger schema.
-Registrations, sync checkpoints, and source index records all live in config storage so the fork can ship the ingestion runtime without an immediate SQLite/Supabase migration.
+Supported sync modes:
 
-The current lifecycle is:
+- `full_scan_dedup`
+- `timestamp_locator`
+- `cursor_token`
+- `none`
 
-1. register a source definition
-2. optionally register a client-scoped source profile
-3. inspect registered sources
-4. ingest explicit items through `source_ingest`
-5. run incremental refresh through `source_sync`
-6. inspect stored sync state through `source_status`
-7. search source-backed memory through `source_search`
+Checkpoint behavior:
 
-Ingested content is still written into the existing session ledger so it participates in Prism memory. Source-specific provenance and dedupe state are tracked in sidecar records keyed by source item id.
+- `timestamp_locator` uses `last_synced_at` plus `last_item_locator` as a stable tie-breaker
+- `cursor_token` preserves an opaque cursor alongside any timestamp fields
+- `full_scan_dedup` performs full scans while deduplicating by source item id plus content hash
+- `none` disables checkpoint advancement
 
-## MCP Client Configuration
+Operational guarantees:
 
-The runtime now supports client-scoped source profiles in addition to the shared source registry.
+- `dry_run` never persists checkpoints or success timestamps
+- failed runs preserve the previous checkpoint
+- failures record `last_error` and `last_failure_at`
+- successful runs clear `last_error`
 
-Client-scoped tools:
+## Bridge Flow
+
+`mcp_bridge` is the generic escape hatch for systems Prism should not invoke directly.
+
+Flow:
+
+1. Prism creates a pending bridge request.
+2. A client-side companion claims pending work.
+3. The companion runs the configured external MCP tool.
+4. The companion submits the raw result payload back to Prism.
+5. Prism normalizes and ingests the result using the source profile.
+
+Bridge records are stored in config storage and are not exported with memory payloads.
+
+Bridge companion contract:
+
+- if the bridge tool already returns fully materialized records, the companion may submit raw `payload`
+- if the bridge tool returns discovery stubs or multi-step results, the companion should submit explicit normalized `documents`
+- `source_preview` with raw payload interprets that payload as the current bridge operation output
+
+## MCP Tool Surface
+
+Shared source tools:
+
+- `source_register`
+- `source_list`
+
+Client profile tools:
 
 - `source_profile_register`
 - `source_profile_list`
 - `source_profile_promote`
 - `source_profile_delete`
 
-The ingestion and search tools also accept `client_profile_id` so an MCP client can declaratively provision its own source set without colliding with other clients.
+Runtime tools:
 
-Resolution order is:
+- `source_ingest`
+- `source_sync`
+- `source_status`
+- `source_search`
+- `source_preview`
 
-1. client-scoped source profile when `client_profile_id` is provided
-2. shared source registry entry
+Bridge tools:
 
-Client-scoped status and source index records are namespaced separately from the shared registry.
+- `source_bridge_claim`
+- `source_bridge_submit`
+
+`source_preview` runs discovery and normalization without writing memory. It is the primary debugging surface for client-authored source profiles.
+
+## Search and Export
+
+Source-backed records are written into the session ledger and indexed in sidecar source records. Search can filter by:
+
+- `source_id`
+- `source_kind`
+- `client_profile_id`
+- `source_system`
+- provenance fields such as author, editor, and workspace id
+
+Exports preserve:
+
+- ledger entries
+- source envelopes and provenance
+- sync metadata
+- durable pin state
+
+Exports omit:
+
+- shared source configs
+- client profile configs
+- source checkpoints
+- bridge queues and bridge results
 
 ## Secrets
 
-Client-scoped source profiles may persist raw auth values through `auth_config`.
+`auth_config` values are persisted in the existing config store.
 
 Current limitation:
 
-- these values are stored in the existing config store
-- the current config store is plaintext settings storage
-- there is no encrypted-at-rest secret store in this implementation yet
+- this is plaintext storage
+- there is no encrypted-at-rest secret manager in this fork
 
-## Proving Adapters
-
-This branch ships two proving adapters:
-
-- `local_files`
-- `generic_http`
-
-`local_files` supports transcript-style ingestion from explicit paths or a configured root path with extension filtering and timestamp-based sync.
-
-`generic_http` supports explicit locators or a configured base locator and provides a minimal scaffold for future API-backed adapters.
+Treat CLI and bridge integrations as trusted local automation.
 
 ## Fork Boundary
 
-Keep generic source contracts, normalization, and registration in core.
-Keep enterprise-specific adapters private-first unless they are intentionally promoted upstream.
+Prism owns:
+
+- declarative profile parsing
+- execution for generic source kinds
+- normalization
+- ingestion
+- provenance
+- sync state
+- bridge queueing
+- source-aware search
+- export behavior
+
+Prism does not own provider-specific adapters in this program. Real providers should be wired from MCP client configuration using the generic source kinds.

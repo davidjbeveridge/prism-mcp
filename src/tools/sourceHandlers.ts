@@ -1,4 +1,5 @@
 import {
+  claimBridgeRequests,
   deleteProfileSource,
   getProfileSource,
   getProfileSourceStatus,
@@ -9,32 +10,111 @@ import {
   saveProfileSource,
   saveRegisteredSource,
 } from "../sources/config.js";
-import { runSourceIngestion, searchSourceRecords } from "../sources/ingestion.js";
+import {
+  runSourceIngestion,
+  runSourcePreview,
+  searchSourceRecords,
+  submitSourceBridgeResult,
+} from "../sources/ingestion.js";
+import { executionModeForKind } from "../sources/declarative.js";
 import type { RegisteredSourceConfig } from "../sources/types.js";
 import {
+  isSourceBridgeClaimArgs,
+  isSourceBridgeSubmitArgs,
   isSourceIngestArgs,
   isSourceListArgs,
   isSourceProfileDeleteArgs,
   isSourceProfileListArgs,
   isSourceProfileRegisterArgs,
+  isSourcePreviewArgs,
   isSourceRegisterArgs,
   isSourceSearchArgs,
   isSourceStatusArgs,
   isSourceSyncArgs,
 } from "./sourceDefinitions.js";
 
-export async function sourceRegisterHandler(args: unknown) {
-  if (!isSourceRegisterArgs(args)) {
-    throw new Error("Invalid arguments for source_register");
+function validateSourceConfig(config: RegisteredSourceConfig): void {
+  switch (config.source_kind) {
+    case "filesystem":
+      if (!config.root_path && !config.discovery?.roots?.length && !config.discovery?.paths?.length) {
+        throw new Error(`filesystem source "${config.source_id}" requires root_path, discovery.roots, or discovery.paths`);
+      }
+      return;
+    case "http":
+      if (!config.base_locator && !config.discovery?.locator_template && !config.discovery?.method) {
+        throw new Error(`http source "${config.source_id}" requires base_locator or discovery request config`);
+      }
+      return;
+    case "cli":
+      if (!config.command && !config.discovery?.command && !config.fetch?.command) {
+        throw new Error(`cli source "${config.source_id}" requires command, discovery.command, or fetch.command`);
+      }
+      return;
+    case "mcp_bridge":
+      if (!config.discovery?.tool_name && !config.fetch?.tool_name) {
+        throw new Error(`mcp_bridge source "${config.source_id}" requires discovery.tool_name or fetch.tool_name`);
+      }
+      return;
+    default:
+      return;
   }
+}
 
-  const existing = await getRegisteredSource(args.source_id);
+function buildRegisteredSourceConfig(
+  args: {
+    client_profile_id?: string;
+    source_id: string;
+    connector_name?: string;
+    source_kind?: "filesystem" | "http" | "cli" | "mcp_bridge";
+    incremental_mode?: "full_scan_dedup" | "timestamp_locator" | "cursor_token" | "none";
+    execution_mode?: "http_api" | "cli_command" | "filesystem";
+    auth_mode: RegisteredSourceConfig["auth_mode"];
+    description?: string;
+    base_locator?: string;
+    command?: string;
+    root_path?: string;
+    default_project?: string;
+    notes?: string;
+    tags?: string[];
+    enabled?: boolean;
+    file_extensions?: string[];
+    auth_config?: Record<string, string>;
+    disabled?: boolean;
+    workspace_id?: string;
+    workspace_name?: string;
+    author?: string;
+    provenance_defaults?: Partial<NonNullable<RegisteredSourceConfig["provenance_defaults"]>>;
+    discovery?: Record<string, unknown>;
+    fetch?: Record<string, unknown>;
+    normalize?: Record<string, unknown>;
+    limits?: Record<string, unknown>;
+    timeouts?: Record<string, unknown>;
+    retry?: Record<string, unknown>;
+    static_metadata?: Record<string, string>;
+  },
+  existing: RegisteredSourceConfig | null
+): RegisteredSourceConfig {
   const now = new Date().toISOString();
+  const sourceKind = args.source_kind
+    || (args.execution_mode === "filesystem"
+      ? "filesystem"
+      : args.execution_mode === "cli_command"
+        ? "cli"
+        : args.connector_name === "mcp_bridge"
+          ? "mcp_bridge"
+          : "http");
+  const connectorName = args.connector_name || sourceKind;
+  const executionMode = args.execution_mode || executionModeForKind(sourceKind);
+  const disabled = args.disabled ?? (args.enabled !== undefined ? !args.enabled : existing?.disabled ?? false);
+  const enabled = args.enabled ?? !disabled;
 
-  const config: RegisteredSourceConfig = {
+  return {
+    client_profile_id: args.client_profile_id,
     source_id: args.source_id,
-    connector_name: args.connector_name,
-    execution_mode: args.execution_mode,
+    connector_name: connectorName,
+    source_kind: sourceKind,
+    incremental_mode: args.incremental_mode || (sourceKind === "mcp_bridge" ? "cursor_token" : "timestamp_locator"),
+    execution_mode: executionMode,
     auth_mode: args.auth_mode,
     description: args.description,
     base_locator: args.base_locator,
@@ -43,18 +123,39 @@ export async function sourceRegisterHandler(args: unknown) {
     default_project: args.default_project,
     notes: args.notes,
     tags: args.tags ?? [],
+    enabled,
     file_extensions: args.file_extensions,
-    disabled: args.disabled ?? false,
+    auth_config: args.auth_config,
+    disabled,
+    discovery: args.discovery as RegisteredSourceConfig["discovery"],
+    fetch: args.fetch as RegisteredSourceConfig["fetch"],
+    normalize: args.normalize as RegisteredSourceConfig["normalize"],
+    limits: args.limits as RegisteredSourceConfig["limits"],
+    timeouts: args.timeouts as RegisteredSourceConfig["timeouts"],
+    retry: args.retry as RegisteredSourceConfig["retry"],
+    static_metadata: args.static_metadata,
     added_at: existing?.added_at ?? now,
     updated_at: now,
     provenance_defaults: {
-      system: args.connector_name,
+      ...(existing?.provenance_defaults || {}),
       workspace_id: args.workspace_id,
       workspace_name: args.workspace_name,
       author: args.author,
-      retrieval_mode: args.execution_mode,
+      ...(args.provenance_defaults || {}),
+      system: connectorName,
+      retrieval_mode: executionMode,
     },
   };
+}
+
+export async function sourceRegisterHandler(args: unknown) {
+  if (!isSourceRegisterArgs(args)) {
+    throw new Error("Invalid arguments for source_register");
+  }
+
+  const existing = await getRegisteredSource(args.source_id);
+  const config = buildRegisteredSourceConfig(args, existing);
+  validateSourceConfig(config);
 
   await saveRegisteredSource(config);
 
@@ -64,6 +165,7 @@ export async function sourceRegisterHandler(args: unknown) {
       text:
         `✅ Source ${existing ? "updated" : "registered"}: \`${config.source_id}\`\n` +
         `Connector: ${config.connector_name}\n` +
+        `Kind: ${config.source_kind}\n` +
         `Mode: ${config.execution_mode}\n` +
         `Auth: ${config.auth_mode}\n` +
         (config.default_project ? `Default project: ${config.default_project}\n` : "") +
@@ -90,6 +192,9 @@ export async function sourceListHandler(args: unknown) {
   }
   if (connector_name) {
     sources = sources.filter(source => source.connector_name === connector_name);
+  }
+  if ((args as { source_kind?: string }).source_kind) {
+    sources = sources.filter(source => source.source_kind === (args as { source_kind?: string }).source_kind);
   }
   if (execution_mode) {
     sources = sources.filter(source => source.execution_mode === execution_mode);
@@ -120,34 +225,8 @@ export async function sourceProfileRegisterHandler(args: unknown) {
   }
 
   const existing = await getProfileSource(args.client_profile_id, args.source_id);
-  const now = new Date().toISOString();
-
-  const config: RegisteredSourceConfig = {
-    client_profile_id: args.client_profile_id,
-    source_id: args.source_id,
-    connector_name: args.connector_name,
-    execution_mode: args.execution_mode,
-    auth_mode: args.auth_mode,
-    description: args.description,
-    base_locator: args.base_locator,
-    command: args.command,
-    root_path: args.root_path,
-    default_project: args.default_project,
-    notes: args.notes,
-    tags: args.tags ?? [],
-    file_extensions: args.file_extensions,
-    auth_config: args.auth_config,
-    disabled: args.disabled ?? false,
-    added_at: existing?.added_at ?? now,
-    updated_at: now,
-    provenance_defaults: {
-      system: args.connector_name,
-      workspace_id: args.workspace_id,
-      workspace_name: args.workspace_name,
-      author: args.author,
-      retrieval_mode: args.execution_mode,
-    },
-  };
+  const config = buildRegisteredSourceConfig(args, existing);
+  validateSourceConfig(config);
 
   await saveProfileSource(config);
 
@@ -157,6 +236,7 @@ export async function sourceProfileRegisterHandler(args: unknown) {
       text:
         `✅ Client source profile ${existing ? "updated" : "registered"}: \`${args.client_profile_id}/${config.source_id}\`\n` +
         `Connector: ${config.connector_name}\n` +
+        `Kind: ${config.source_kind}\n` +
         `Mode: ${config.execution_mode}\n` +
         `Auth: ${config.auth_mode}\n`,
     }],
@@ -244,8 +324,9 @@ export async function sourceIngestHandler(args: unknown) {
       text:
         `📥 Source ingest complete for \`${result.source_id}\`\n` +
         (result.client_profile_id ? `client_profile_id=${result.client_profile_id}\n` : "") +
+        (result.source_kind ? `source_kind=${result.source_kind}\n` : "") +
         `project=${result.project}\n` +
-        `discovered=${result.discovered} fetched=${result.fetched} ingested=${result.ingested} skipped=${result.skipped}\n` +
+        `discovered=${result.discovered} fetched=${result.fetched} ingested=${result.ingested} skipped=${result.skipped} queued=${result.queued || 0}\n` +
         `dry_run=${result.dry_run}`,
     }],
     isError: false,
@@ -268,8 +349,9 @@ export async function sourceSyncHandler(args: unknown) {
       text:
         `🔄 Source sync complete for \`${result.source_id}\`\n` +
         (result.client_profile_id ? `client_profile_id=${result.client_profile_id}\n` : "") +
+        (result.source_kind ? `source_kind=${result.source_kind}\n` : "") +
         `project=${result.project}\n` +
-        `discovered=${result.discovered} fetched=${result.fetched} ingested=${result.ingested} skipped=${result.skipped}\n` +
+        `discovered=${result.discovered} fetched=${result.fetched} ingested=${result.ingested} skipped=${result.skipped} queued=${result.queued || 0}\n` +
         `dry_run=${result.dry_run}`,
     }],
     isError: false,
@@ -298,6 +380,59 @@ export async function sourceStatusHandler(args: unknown) {
     content: [{
       type: "text",
       text: `📊 Source status for \`${args.source_id}\`${args.client_profile_id ? ` (${args.client_profile_id})` : ""}\n\n${JSON.stringify(status, null, 2)}`,
+    }],
+    isError: false,
+  };
+}
+
+export async function sourcePreviewHandler(args: unknown) {
+  if (!isSourcePreviewArgs(args)) {
+    throw new Error("Invalid arguments for source_preview");
+  }
+
+  const result = await runSourcePreview(args);
+  return {
+    content: [{
+      type: "text",
+      text: `🧪 Source preview for \`${result.source_id}\`\n\n${JSON.stringify(result, null, 2)}`,
+    }],
+    isError: false,
+  };
+}
+
+export async function sourceBridgeClaimHandler(args: unknown) {
+  if (!isSourceBridgeClaimArgs(args)) {
+    throw new Error("Invalid arguments for source_bridge_claim");
+  }
+
+  const requests = await claimBridgeRequests(args);
+  return {
+    content: [{
+      type: "text",
+      text: requests.length > 0
+        ? `📮 Claimed bridge requests (${requests.length})\n\n${JSON.stringify(requests, null, 2)}`
+        : "No pending bridge requests matched the requested filters.",
+    }],
+    isError: false,
+  };
+}
+
+export async function sourceBridgeSubmitHandler(args: unknown) {
+  if (!isSourceBridgeSubmitArgs(args)) {
+    throw new Error("Invalid arguments for source_bridge_submit");
+  }
+
+  const result = await submitSourceBridgeResult({
+    request_id: args.request_id,
+    payload: args.payload,
+    payload_format: args.payload_format,
+    documents: args.documents as any,
+    error: args.error,
+  });
+  return {
+    content: [{
+      type: "text",
+      text: `📬 Bridge result processed for \`${result.request_id}\`\n\n${JSON.stringify(result, null, 2)}`,
     }],
     isError: false,
   };

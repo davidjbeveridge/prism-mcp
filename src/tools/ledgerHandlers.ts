@@ -30,7 +30,8 @@ import { getLLMProvider } from "../utils/llm/factory.js";
 import { getCurrentGitState, getGitDrift } from "../utils/git.js";
 import { getSetting, getAllSettings } from "../storage/configStorage.js";
 import { mergeHandoff, dbToHandoffSchema, sanitizeForMerge } from "../utils/crdtMerge.js";
-import { listDurableMemoryIds } from "../utils/durableMemory.js";
+import { listDurableMemoryIds, listDurableMemoryRecords } from "../utils/durableMemory.js";
+import { listAllSourceIndexRecordsByLedgerIds } from "../sources/config.js";
 
 // ─── Phase 1: Explainability & Memory Lineage ────────────────
 // These utilities provide structured tracing metadata for search operations.
@@ -1416,7 +1417,20 @@ export async function sessionExportMemoryHandler(args: unknown) {
 
     // Fetch settings once (shared across all projects)
     const rawSettings = await getAllSettings();
-    const safeSettings = redactSettings(rawSettings);
+    const exportedSettings = Object.fromEntries(
+      Object.entries(rawSettings).filter(([key]) => !(
+        key.startsWith("source_registry:")
+        || key.startsWith("source_profile:")
+        || key.startsWith("source_status:")
+        || key.startsWith("source_profile_status:")
+        || key.startsWith("source_index:")
+        || key.startsWith("source_profile_index:")
+        || key.startsWith("source_bridge_request:")
+        || key.startsWith("source_bridge_result:")
+        || key.startsWith("durable_memory:")
+      ))
+    );
+    const safeSettings = redactSettings(exportedSettings);
     const exportedAt = new Date().toISOString();
     const dateSuffix = exportedAt.split("T")[0]; // YYYY-MM-DD
 
@@ -1450,6 +1464,24 @@ export async function sessionExportMemoryHandler(args: unknown) {
       // embedding: raw float32 JSON array (~12KB/entry)
       // embedding_compressed: TurboQuant binary blob (~400B/entry, base64 in JSON)
       const cleanLedger = ledger.map(({ embedding: _emb, embedding_compressed: _ec, ...rest }) => rest);
+      const ledgerIds = cleanLedger
+        .map((entry) => (typeof entry.id === "string" ? entry.id : null))
+        .filter((value): value is string => Boolean(value));
+      const sourceRecords = await listAllSourceIndexRecordsByLedgerIds(ledgerIds);
+      const durableRecord = (await listDurableMemoryRecords(project))[project] ?? {
+        entry_ids: [],
+        updated_at: new Date(0).toISOString(),
+      };
+      const durableIdSet = new Set(durableRecord.entry_ids);
+      const sourceByLedgerId = new Map(sourceRecords.map((record) => [record.ledger_entry_id, record]));
+      const decoratedLedger = cleanLedger.map((entry) => {
+        const entryId = typeof entry.id === "string" ? entry.id : "";
+        return {
+          ...entry,
+          durable: entryId ? durableIdSet.has(entryId) : false,
+          source: entryId ? sourceByLedgerId.get(entryId) || null : null,
+        };
+      });
 
       const visualMemory = (ctx?.metadata?.visual_memory as unknown[] | undefined) ?? [];
 
@@ -1461,7 +1493,9 @@ export async function sessionExportMemoryHandler(args: unknown) {
           settings: safeSettings,
           handoff: ctx ?? null,
           visual_memory: visualMemory,
-          ledger: cleanLedger,
+          ledger: decoratedLedger,
+          source_records: sourceRecords,
+          durable_memory: durableRecord,
         },
       };
 

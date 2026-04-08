@@ -31,6 +31,9 @@ export {
   SOURCE_INGEST_TOOL,
   SOURCE_SYNC_TOOL,
   SOURCE_STATUS_TOOL,
+  SOURCE_PREVIEW_TOOL,
+  SOURCE_BRIDGE_CLAIM_TOOL,
+  SOURCE_BRIDGE_SUBMIT_TOOL,
   SOURCE_SEARCH_TOOL,
   isSourceRegisterArgs,
   isSourceListArgs,
@@ -40,6 +43,9 @@ export {
   isSourceIngestArgs,
   isSourceSyncArgs,
   isSourceStatusArgs,
+  isSourcePreviewArgs,
+  isSourceBridgeClaimArgs,
+  isSourceBridgeSubmitArgs,
   isSourceSearchArgs,
 } from "./sourceDefinitions.js";
 export {
@@ -52,6 +58,9 @@ export {
   sourceIngestHandler,
   sourceSyncHandler,
   sourceStatusHandler,
+  sourcePreviewHandler,
+  sourceBridgeClaimHandler,
+  sourceBridgeSubmitHandler,
   sourceSearchHandler,
 } from "./sourceHandlers.js";
 

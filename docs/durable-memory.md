@@ -16,6 +16,8 @@ The first implementation uses a pinned-memory model:
 - durable memories are explicitly pinned by id
 - pin state is stored separately from importance
 - pin state does not replace existing importance scoring
+- source-ingested records are never auto-pinned
+- source configs and sync flows do not imply durable retention
 
 ## Retrieval Behavior
 
@@ -45,3 +47,11 @@ Durable state is responsible for:
 ## Future Direction
 
 Future schema-backed work can move durable state out of config storage into shared backend persistence once the contract stabilizes.
+
+## Export Behavior
+
+Memory export and vault export preserve durable pin state as part of exported records.
+
+- exported ledger entries include a `durable` flag
+- export payloads include the project-level durable index
+- source profile configs, checkpoints, and bridge work queues are not exported

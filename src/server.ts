@@ -116,6 +116,9 @@ import {
   SOURCE_INGEST_TOOL,
   SOURCE_SYNC_TOOL,
   SOURCE_STATUS_TOOL,
+  SOURCE_PREVIEW_TOOL,
+  SOURCE_BRIDGE_CLAIM_TOOL,
+  SOURCE_BRIDGE_SUBMIT_TOOL,
   SOURCE_SEARCH_TOOL,
   webSearchHandler,
   braveWebSearchCodeModeHandler,
@@ -133,6 +136,9 @@ import {
   sourceIngestHandler,
   sourceSyncHandler,
   sourceStatusHandler,
+  sourcePreviewHandler,
+  sourceBridgeClaimHandler,
+  sourceBridgeSubmitHandler,
   sourceSearchHandler,
 } from "./tools/index.js";
 
@@ -250,6 +256,9 @@ const BASE_TOOLS: Tool[] = [
   SOURCE_INGEST_TOOL,                 // source_ingest — one-shot ingestion from a registered source
   SOURCE_SYNC_TOOL,                   // source_sync — checkpointed incremental ingestion
   SOURCE_STATUS_TOOL,                 // source_status — inspect source sync state
+  SOURCE_PREVIEW_TOOL,                // source_preview — preview source discovery/normalization
+  SOURCE_BRIDGE_CLAIM_TOOL,           // source_bridge_claim — claim queued bridge work
+  SOURCE_BRIDGE_SUBMIT_TOOL,          // source_bridge_submit — submit bridge execution results
   SOURCE_SEARCH_TOOL,                 // source_search — search source-backed memory
 ];
 
@@ -841,6 +850,15 @@ export function createServer() {
 
           case "source_status":
             result = await sourceStatusHandler(args); break;
+
+          case "source_preview":
+            result = await sourcePreviewHandler(args); break;
+
+          case "source_bridge_claim":
+            result = await sourceBridgeClaimHandler(args); break;
+
+          case "source_bridge_submit":
+            result = await sourceBridgeSubmitHandler(args); break;
 
           case "source_search":
             result = await sourceSearchHandler(args); break;

@@ -117,6 +117,15 @@ vi.mock("../../src/utils/logger.js", () => ({
   debugLog: vi.fn(),
 }));
 
+vi.mock("../../src/sources/config.js", () => ({
+  listAllSourceIndexRecordsByLedgerIds: vi.fn(),
+}));
+
+vi.mock("../../src/utils/durableMemory.js", () => ({
+  listDurableMemoryIds: vi.fn(),
+  listDurableMemoryRecords: vi.fn(),
+}));
+
 // These additional mocks silence transitive imports pulled in by sessionMemoryHandlers.ts
 vi.mock("../../src/utils/llm/factory.js", () => ({
   getLLMProvider: vi.fn(),
@@ -148,10 +157,14 @@ vi.mock("../../src/sync/factory.js", () => ({
 
 import { getStorage }     from "../../src/storage/index.js";
 import { getAllSettings }  from "../../src/storage/configStorage.js";
+import { listAllSourceIndexRecordsByLedgerIds } from "../../src/sources/config.js";
+import { listDurableMemoryRecords } from "../../src/utils/durableMemory.js";
 import { sessionExportMemoryHandler } from "../../src/tools/ledgerHandlers.js";
 
 const mockGetStorage    = vi.mocked(getStorage);
 const mockGetAllSettings = vi.mocked(getAllSettings);
+const mockListAllSourceIndexRecordsByLedgerIds = vi.mocked(listAllSourceIndexRecordsByLedgerIds);
+const mockListDurableMemoryRecords = vi.mocked(listDurableMemoryRecords);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers: build storage stubs per test
@@ -239,10 +252,50 @@ const FIXTURE_SETTINGS: Record<string, string> = {
   openai_api_key:      "sk-proj-XYZ",    // → REDACTED
   webhook_secret:      "wh_sec_abc123",  // → REDACTED
   password:            "supersecret",    // → REDACTED
+  "source_registry:drive": "{\"secret\":\"should-not-export\"}",
+  "source_status:drive": "{\"checkpoint\":\"do-not-export\"}",
+  "source_index:drive:item-1": "{\"id\":\"do-not-export\"}",
+  "durable_memory:test-project": "{\"entry_ids\":[\"aaaabbbb-0000-0000-0000-000000000001\"]}",
   theme:               "dark",           // → pass-through
   autoload_projects:   "prism-mcp,bcba-private", // → pass-through
   embedding_provider:  "gemini",         // → pass-through
   llm_provider:        "anthropic",      // → pass-through
+};
+
+const FIXTURE_SOURCE_RECORDS = [
+  {
+    ledger_entry_id: "aaaabbbb-0000-0000-0000-000000000001",
+    source_id: "drive-docs",
+    source_kind: "http",
+    source_system: "google_drive",
+    source_type: "application/vnd.google-apps.document",
+    project: "test-project",
+    title: "Spec doc",
+    locator: "https://docs.google.com/document/d/123",
+    content_hash: "source-hash",
+    retrieved_at: "2026-03-25T12:30:00.000Z",
+    updated_at: "2026-03-25T11:00:00.000Z",
+    provenance: {
+      system: "google_drive",
+      source_type: "application/vnd.google-apps.document",
+      locator: "https://docs.google.com/document/d/123",
+      workspace_id: "workspace-1",
+      author: "alice@example.com",
+      retrieval_mode: "http_api",
+    },
+    sync_metadata: {
+      content_hash: "source-hash",
+      upstream_updated_at: "2026-03-25T11:00:00.000Z",
+      retrieved_at: "2026-03-25T12:30:00.000Z",
+    },
+  },
+];
+
+const FIXTURE_DURABLE_MEMORY = {
+  "test-project": {
+    entry_ids: ["aaaabbbb-0000-0000-0000-000000000001"],
+    updated_at: "2026-03-25T13:00:00.000Z",
+  },
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -269,6 +322,8 @@ describe("sessionExportMemoryHandler — session_export_memory", () => {
     storage.loadContext.mockResolvedValue(FIXTURE_HANDOFF);
 
     mockGetAllSettings.mockResolvedValue(FIXTURE_SETTINGS);
+    mockListAllSourceIndexRecordsByLedgerIds.mockResolvedValue(FIXTURE_SOURCE_RECORDS as any);
+    mockListDurableMemoryRecords.mockResolvedValue(FIXTURE_DURABLE_MEMORY as any);
   });
 
   afterEach(async () => {
@@ -333,6 +388,21 @@ describe("sessionExportMemoryHandler — session_export_memory", () => {
 
       expect(prism_export.ledger).toHaveLength(1);
       expect(prism_export.ledger[0].summary).toBe("Implemented the GDPR export handler.");
+    });
+
+    it("JSON includes source records and durable memory without exporting source config settings", async () => {
+      await sessionExportMemoryHandler({ project: "test-project", format: "json", output_dir: tempDir });
+
+      const today = new Date().toISOString().split("T")[0];
+      const { prism_export } = JSON.parse(await readFile(join(tempDir, `prism-export-test-project-${today}.json`), "utf-8"));
+
+      expect(prism_export.source_records).toHaveLength(1);
+      expect(prism_export.source_records[0].source_id).toBe("drive-docs");
+      expect(prism_export.durable_memory.entry_ids).toContain("aaaabbbb-0000-0000-0000-000000000001");
+      expect(prism_export.settings).not.toHaveProperty("source_registry:drive");
+      expect(prism_export.settings).not.toHaveProperty("source_status:drive");
+      expect(prism_export.settings).not.toHaveProperty("source_index:drive:item-1");
+      expect(prism_export.settings).not.toHaveProperty("durable_memory:test-project");
     });
 
     it("JSON contains visual_memory index with image id and VLM caption", async () => {
@@ -410,6 +480,14 @@ describe("sessionExportMemoryHandler — session_export_memory", () => {
       const md = await getMd();
       expect(md).toContain("## 🖼️ Visual Memory Index");
       expect(md).toContain("Dashboard screenshot");
+    });
+
+    it("Markdown includes source records and durable memory sections", async () => {
+      const md = await getMd();
+      expect(md).toContain("## 🔗 Source Records");
+      expect(md).toContain("drive-docs");
+      expect(md).toContain("## 📌 Durable Memory");
+      expect(md).toContain("aaaabbbb-0000-0000-0000-000000000001");
     });
 
     it("Markdown ledger section contains entry summary, decisions, and todo checkboxes", async () => {
@@ -543,6 +621,8 @@ describe("sessionExportMemoryHandler — session_export_memory", () => {
       expect(entry.todos).toEqual(FIXTURE_LEDGER_ENTRY.todos);
       expect(entry.files_changed).toEqual(FIXTURE_LEDGER_ENTRY.files_changed);
       expect(entry.importance).toBe(FIXTURE_LEDGER_ENTRY.importance);
+      expect(entry.durable).toBe(true);
+      expect(entry.source.source_id).toBe("drive-docs");
     });
 
     it("entries with no 'embedding' field don't crash (new project, no backfill yet)", async () => {

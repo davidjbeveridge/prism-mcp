@@ -13,6 +13,7 @@ Recommended branch naming:
 - `feature/source-adapters-core`
 - `feature/durable-memory`
 - `feature/agent-harness`
+- `feature/generic-source-platform`
 
 ## Commit Discipline
 
@@ -67,4 +68,5 @@ Every meaningful change set must pass:
 
 - Architecture changes go in `docs/rfcs/`
 - Workflow rules go in `docs/`
+- Runtime and operator-facing subsystem docs stay in `docs/` and must be linked from `AGENTS.md`
 - Keep README changes focused on settled user-facing behavior, not in-flight design work

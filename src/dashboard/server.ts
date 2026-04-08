@@ -33,6 +33,8 @@ import { compactLedgerHandler } from "../tools/compactionHandler.js";
 import { getLLMProvider } from "../utils/llm/factory.js";
 import { buildVaultDirectory } from "../utils/vaultExporter.js";
 import { redactSettings } from "../tools/commonHelpers.js";
+import { listAllSourceIndexRecordsByLedgerIds } from "../sources/config.js";
+import { listDurableMemoryRecords } from "../utils/durableMemory.js";
 import { handleGraphRoutes } from "./graphRouter.js";
 import {
   safeCompare,
@@ -739,8 +741,39 @@ return false;}
           const cleanLedger = rawLedger.map(({ embedding: _e, embedding_compressed: _ec, ...rest }) => rest);
 
           const rawSettings = await getAllSettings();
-          const safeSettings = redactSettings(rawSettings);
+          const exportedSettings = Object.fromEntries(
+            Object.entries(rawSettings).filter(([key]) => !(
+              key.startsWith("source_registry:")
+              || key.startsWith("source_profile:")
+              || key.startsWith("source_status:")
+              || key.startsWith("source_profile_status:")
+              || key.startsWith("source_index:")
+              || key.startsWith("source_profile_index:")
+              || key.startsWith("source_bridge_request:")
+              || key.startsWith("source_bridge_result:")
+              || key.startsWith("durable_memory:")
+            ))
+          );
+          const safeSettings = redactSettings(exportedSettings);
           const visualMemory = (ctx?.metadata as Record<string, unknown> | undefined)?.visual_memory as unknown[] ?? [];
+          const ledgerIds = cleanLedger
+            .map((entry) => (typeof entry.id === "string" ? entry.id : null))
+            .filter((value): value is string => Boolean(value));
+          const sourceRecords = await listAllSourceIndexRecordsByLedgerIds(ledgerIds);
+          const durableRecord = (await listDurableMemoryRecords(projectName))[projectName] ?? {
+            entry_ids: [],
+            updated_at: new Date(0).toISOString(),
+          };
+          const durableIdSet = new Set(durableRecord.entry_ids);
+          const sourceByLedgerId = new Map(sourceRecords.map((record) => [record.ledger_entry_id, record]));
+          const decoratedLedger = cleanLedger.map((entry) => {
+            const entryId = typeof entry.id === "string" ? entry.id : "";
+            return {
+              ...entry,
+              durable: entryId ? durableIdSet.has(entryId) : false,
+              source: entryId ? sourceByLedgerId.get(entryId) || null : null,
+            };
+          });
 
           const exportPayload = {
             prism_export: {
@@ -750,7 +783,9 @@ return false;}
               settings: safeSettings,
               handoff: ctx ?? null,
               visual_memory: visualMemory,
-              ledger: cleanLedger,
+              ledger: decoratedLedger,
+              source_records: sourceRecords,
+              durable_memory: durableRecord,
             },
           };
 
@@ -1421,4 +1456,3 @@ self.addEventListener('message', (e) => {
   runTtlSweep().catch(() => {});
   setInterval(() => { runTtlSweep().catch(() => {}); }, 12 * 60 * 60 * 1000);
 }
-

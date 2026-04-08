@@ -8,10 +8,12 @@ Read these before planning or editing:
 
 1. `CONTRIBUTING.md`
 2. `docs/development-workflow.md`
-3. `docs/rfcs/002-source-adapter-core.md` when touching source connectors or ingestion
-4. `docs/rfcs/003-durable-memory.md` when touching durable or pinned memory
-5. Existing subsystem docs under `docs/` relevant to the task
-6. Existing tests for the touched subsystem under `tests/`
+3. `docs/source-adapters.md` when touching source connectors, ingestion, bridge flows, or source-aware search/export
+4. `docs/durable-memory.md` when touching durable or pinned memory
+5. `docs/rfcs/002-source-adapter-core.md` for source-ingestion design history and invariants
+6. `docs/rfcs/003-durable-memory.md` for durable-memory design history
+7. Existing subsystem docs under `docs/` relevant to the task
+8. Existing tests for the touched subsystem under `tests/`
 
 ## Branch And Commit Policy
 

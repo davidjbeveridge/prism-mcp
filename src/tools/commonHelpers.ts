@@ -83,7 +83,36 @@ export function toMarkdown(exportData: object): string {
         todos?: string[];
         decisions?: string[];
         files_changed?: string[];
+        durable?: boolean;
+        source?: {
+          source_id?: string;
+          source_kind?: string;
+          source_system?: string;
+          locator?: string;
+          provenance?: {
+            author?: string;
+            editor?: string;
+            workspace_id?: string;
+          };
+        } | null;
       }>;
+      source_records?: Array<{
+        ledger_entry_id: string;
+        source_id: string;
+        source_kind?: string;
+        source_system: string;
+        locator: string;
+        title: string;
+        provenance?: {
+          author?: string;
+          editor?: string;
+          workspace_id?: string;
+        };
+      }>;
+      durable_memory?: {
+        entry_ids: string[];
+        updated_at: string;
+      };
       visual_memory: unknown[];
     };
   };
@@ -132,6 +161,30 @@ export function toMarkdown(exportData: object): string {
     lines.push(``);
   }
 
+  if (Array.isArray(d.source_records) && d.source_records.length > 0) {
+    lines.push(`## 🔗 Source Records`);
+    lines.push(``);
+    for (const record of d.source_records) {
+      lines.push(`- **${record.title || record.source_id}**`);
+      lines.push(`  \`source_id=${record.source_id}\` \`kind=${record.source_kind || "unknown"}\` \`system=${record.source_system}\``);
+      lines.push(`  locator: \`${record.locator}\``);
+      if (record.provenance?.author || record.provenance?.editor || record.provenance?.workspace_id) {
+        lines.push(
+          `  provenance: author=${record.provenance?.author || "-"}, editor=${record.provenance?.editor || "-"}, workspace=${record.provenance?.workspace_id || "-"}`
+        );
+      }
+    }
+    lines.push(``);
+  }
+
+  if (d.durable_memory && Array.isArray(d.durable_memory.entry_ids) && d.durable_memory.entry_ids.length > 0) {
+    lines.push(`## 📌 Durable Memory`);
+    lines.push(``);
+    lines.push(`Updated: ${d.durable_memory.updated_at}`);
+    d.durable_memory.entry_ids.forEach((entryId) => lines.push(`- \`${entryId}\``));
+    lines.push(``);
+  }
+
   // ── Ledger
   lines.push(`## 📝 Memory Ledger`);
   lines.push(``);
@@ -145,6 +198,17 @@ export function toMarkdown(exportData: object): string {
         : "Unknown Date";
       lines.push(`### \`${dateStr}\` (Type: ${entry.event_type || "unknown"})`);
       lines.push(`**Summary:** ${entry.summary || "No summary"}`);
+      if (entry.durable) {
+        lines.push(`**Durable:** yes`);
+      }
+      if (entry.source) {
+        lines.push(
+          `**Source:** \`${entry.source.source_id || "unknown"}\` (${entry.source.source_kind || "unknown"} / ${entry.source.source_system || "unknown"})`
+        );
+        if (entry.source.locator) {
+          lines.push(`**Locator:** \`${entry.source.locator}\``);
+        }
+      }
       if (Array.isArray(entry.todos) && entry.todos.length > 0) {
         lines.push(`\n**Outstanding TODOs:**`);
         entry.todos.forEach((t: string) => lines.push(`- [ ] ${t}`));

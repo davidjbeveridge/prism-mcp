@@ -109,6 +109,10 @@ import {
   RESEARCH_PAPER_ANALYSIS_TOOL,
   SOURCE_REGISTER_TOOL,
   SOURCE_LIST_TOOL,
+  SOURCE_PROFILE_REGISTER_TOOL,
+  SOURCE_PROFILE_LIST_TOOL,
+  SOURCE_PROFILE_PROMOTE_TOOL,
+  SOURCE_PROFILE_DELETE_TOOL,
   SOURCE_INGEST_TOOL,
   SOURCE_SYNC_TOOL,
   SOURCE_STATUS_TOOL,
@@ -122,6 +126,10 @@ import {
   researchPaperAnalysisHandler,
   sourceRegisterHandler,
   sourceListHandler,
+  sourceProfileRegisterHandler,
+  sourceProfileListHandler,
+  sourceProfilePromoteHandler,
+  sourceProfileDeleteHandler,
   sourceIngestHandler,
   sourceSyncHandler,
   sourceStatusHandler,
@@ -235,6 +243,10 @@ const BASE_TOOLS: Tool[] = [
   RESEARCH_PAPER_ANALYSIS_TOOL,       // gemini_research_paper_analysis — paper analysis
   SOURCE_REGISTER_TOOL,               // source_register — persist reusable source definitions
   SOURCE_LIST_TOOL,                   // source_list — inspect registered sources
+  SOURCE_PROFILE_REGISTER_TOOL,       // source_profile_register — register client-scoped source config
+  SOURCE_PROFILE_LIST_TOOL,           // source_profile_list — inspect client-scoped source configs
+  SOURCE_PROFILE_PROMOTE_TOOL,        // source_profile_promote — copy client source into shared registry
+  SOURCE_PROFILE_DELETE_TOOL,         // source_profile_delete — remove client-scoped source config
   SOURCE_INGEST_TOOL,                 // source_ingest — one-shot ingestion from a registered source
   SOURCE_SYNC_TOOL,                   // source_sync — checkpointed incremental ingestion
   SOURCE_STATUS_TOOL,                 // source_status — inspect source sync state
@@ -808,6 +820,18 @@ export function createServer() {
 
           case "source_list":
             result = await sourceListHandler(args); break;
+
+          case "source_profile_register":
+            result = await sourceProfileRegisterHandler(args); break;
+
+          case "source_profile_list":
+            result = await sourceProfileListHandler(args); break;
+
+          case "source_profile_promote":
+            result = await sourceProfilePromoteHandler(args); break;
+
+          case "source_profile_delete":
+            result = await sourceProfileDeleteHandler(args); break;
 
           case "source_ingest":
             result = await sourceIngestHandler(args); break;

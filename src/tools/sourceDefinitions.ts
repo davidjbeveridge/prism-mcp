@@ -108,6 +108,96 @@ export const SOURCE_LIST_TOOL: Tool = {
   },
 };
 
+export const SOURCE_PROFILE_REGISTER_TOOL: Tool = {
+  name: "source_profile_register",
+  description:
+    "Register or update a client-scoped source profile. " +
+    "Use this when the MCP client wants to declaratively provision its own source configuration.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      client_profile_id: {
+        type: "string",
+        description: "Stable MCP client profile id that namespaces this source configuration.",
+      },
+      source_id: {
+        type: "string",
+        description: "Stable source id within this client profile.",
+      },
+      connector_name: {
+        type: "string",
+        description: "Connector name such as local_files, generic_http, confluence, slack.",
+      },
+      execution_mode: {
+        type: "string",
+        enum: ["http_api", "cli_command", "filesystem"],
+      },
+      auth_mode: {
+        type: "string",
+        enum: ["none", "token", "oauth", "session", "external_helper", "preauthenticated"],
+      },
+      description: { type: "string" },
+      base_locator: { type: "string" },
+      command: { type: "string" },
+      root_path: { type: "string" },
+      default_project: { type: "string" },
+      notes: { type: "string" },
+      tags: { type: "array", items: { type: "string" } },
+      file_extensions: { type: "array", items: { type: "string" } },
+      auth_config: {
+        type: "object",
+        additionalProperties: { type: "string" },
+        description: "Raw client-provided auth or secret material for this profile-scoped source.",
+      },
+      disabled: { type: "boolean" },
+      workspace_id: { type: "string" },
+      workspace_name: { type: "string" },
+      author: { type: "string" },
+    },
+    required: ["client_profile_id", "source_id", "connector_name", "execution_mode", "auth_mode"],
+  },
+};
+
+export const SOURCE_PROFILE_LIST_TOOL: Tool = {
+  name: "source_profile_list",
+  description: "List source profiles registered under a client_profile_id.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      client_profile_id: { type: "string" },
+      include_disabled: { type: "boolean" },
+    },
+    required: ["client_profile_id"],
+  },
+};
+
+export const SOURCE_PROFILE_PROMOTE_TOOL: Tool = {
+  name: "source_profile_promote",
+  description:
+    "Promote a client-scoped source profile into the shared persistent source registry.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      client_profile_id: { type: "string" },
+      source_id: { type: "string" },
+    },
+    required: ["client_profile_id", "source_id"],
+  },
+};
+
+export const SOURCE_PROFILE_DELETE_TOOL: Tool = {
+  name: "source_profile_delete",
+  description: "Delete a client-scoped source profile from the profile registry.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      client_profile_id: { type: "string" },
+      source_id: { type: "string" },
+    },
+    required: ["client_profile_id", "source_id"],
+  },
+};
+
 export const SOURCE_INGEST_TOOL: Tool = {
   name: "source_ingest",
   description:
@@ -117,6 +207,7 @@ export const SOURCE_INGEST_TOOL: Tool = {
     type: "object",
     properties: {
       source_id: { type: "string", description: "Registered source id to ingest from." },
+      client_profile_id: { type: "string", description: "Optional client profile scope to resolve source from." },
       project: { type: "string", description: "Optional Prism project override." },
       paths: {
         type: "array",
@@ -148,6 +239,7 @@ export const SOURCE_SYNC_TOOL: Tool = {
     type: "object",
     properties: {
       source_id: { type: "string", description: "Registered source id to sync." },
+      client_profile_id: { type: "string", description: "Optional client profile scope to resolve source from." },
       project: { type: "string", description: "Optional Prism project override." },
       limit: { type: "number", description: "Optional max items to inspect during sync." },
       dry_run: { type: "boolean", description: "If true, compute sync results without writing memory." },
@@ -164,6 +256,7 @@ export const SOURCE_STATUS_TOOL: Tool = {
     type: "object",
     properties: {
       source_id: { type: "string", description: "Registered source id." },
+      client_profile_id: { type: "string", description: "Optional client profile scope." },
     },
     required: ["source_id"],
   },
@@ -177,6 +270,7 @@ export const SOURCE_SEARCH_TOOL: Tool = {
     type: "object",
     properties: {
       source_id: { type: "string", description: "Optional source id filter." },
+      client_profile_id: { type: "string", description: "Optional client profile scope." },
       source_system: { type: "string", description: "Optional source system filter." },
       project: { type: "string", description: "Optional Prism project filter." },
       query: { type: "string", description: "Optional keyword query." },
@@ -259,6 +353,7 @@ export function isSourceIngestArgs(
   args: unknown
 ): args is {
   source_id: string;
+  client_profile_id?: string;
   project?: string;
   paths?: string[];
   locators?: string[];
@@ -269,6 +364,7 @@ export function isSourceIngestArgs(
   if (typeof args !== "object" || args === null) return false;
   const a = args as Record<string, unknown>;
   if (typeof a.source_id !== "string") return false;
+  if (a.client_profile_id !== undefined && typeof a.client_profile_id !== "string") return false;
   if (a.project !== undefined && typeof a.project !== "string") return false;
   if (a.paths !== undefined && (!Array.isArray(a.paths) || a.paths.some((value) => typeof value !== "string"))) return false;
   if (a.locators !== undefined && (!Array.isArray(a.locators) || a.locators.some((value) => typeof value !== "string"))) return false;
@@ -282,6 +378,7 @@ export function isSourceSyncArgs(
   args: unknown
 ): args is {
   source_id: string;
+  client_profile_id?: string;
   project?: string;
   limit?: number;
   dry_run?: boolean;
@@ -289,6 +386,7 @@ export function isSourceSyncArgs(
   if (typeof args !== "object" || args === null) return false;
   const a = args as Record<string, unknown>;
   if (typeof a.source_id !== "string") return false;
+  if (a.client_profile_id !== undefined && typeof a.client_profile_id !== "string") return false;
   if (a.project !== undefined && typeof a.project !== "string") return false;
   if (a.limit !== undefined && typeof a.limit !== "number") return false;
   if (a.dry_run !== undefined && typeof a.dry_run !== "boolean") return false;
@@ -297,15 +395,18 @@ export function isSourceSyncArgs(
 
 export function isSourceStatusArgs(
   args: unknown
-): args is { source_id: string } {
+): args is { source_id: string; client_profile_id?: string } {
   if (typeof args !== "object" || args === null) return false;
   const a = args as Record<string, unknown>;
-  return typeof a.source_id === "string";
+  if (typeof a.source_id !== "string") return false;
+  if (a.client_profile_id !== undefined && typeof a.client_profile_id !== "string") return false;
+  return true;
 }
 
 export function isSourceSearchArgs(
   args: unknown
 ): args is {
+  client_profile_id?: string;
   source_id?: string;
   source_system?: string;
   project?: string;
@@ -314,10 +415,63 @@ export function isSourceSearchArgs(
 } {
   if (typeof args !== "object" || args === null) return false;
   const a = args as Record<string, unknown>;
+  if (a.client_profile_id !== undefined && typeof a.client_profile_id !== "string") return false;
   if (a.source_id !== undefined && typeof a.source_id !== "string") return false;
   if (a.source_system !== undefined && typeof a.source_system !== "string") return false;
   if (a.project !== undefined && typeof a.project !== "string") return false;
   if (a.query !== undefined && typeof a.query !== "string") return false;
   if (a.limit !== undefined && typeof a.limit !== "number") return false;
   return true;
+}
+
+export function isSourceProfileRegisterArgs(
+  args: unknown
+): args is {
+  client_profile_id: string;
+  source_id: string;
+  connector_name: string;
+  execution_mode: SourceExecutionMode;
+  auth_mode: SourceAuthMode;
+  description?: string;
+  base_locator?: string;
+  command?: string;
+  root_path?: string;
+  default_project?: string;
+  notes?: string;
+  tags?: string[];
+  file_extensions?: string[];
+  auth_config?: Record<string, string>;
+  disabled?: boolean;
+  workspace_id?: string;
+  workspace_name?: string;
+  author?: string;
+} {
+  if (!isSourceRegisterArgs(args)) return false;
+  const a = args as Record<string, unknown>;
+  if (typeof a.client_profile_id !== "string") return false;
+  if (
+    a.auth_config !== undefined &&
+    (typeof a.auth_config !== "object" ||
+      a.auth_config === null ||
+      Object.values(a.auth_config).some((value) => typeof value !== "string"))
+  ) return false;
+  return true;
+}
+
+export function isSourceProfileListArgs(
+  args: unknown
+): args is { client_profile_id: string; include_disabled?: boolean } {
+  if (typeof args !== "object" || args === null) return false;
+  const a = args as Record<string, unknown>;
+  if (typeof a.client_profile_id !== "string") return false;
+  if (a.include_disabled !== undefined && typeof a.include_disabled !== "boolean") return false;
+  return true;
+}
+
+export function isSourceProfileDeleteArgs(
+  args: unknown
+): args is { client_profile_id: string; source_id: string } {
+  if (typeof args !== "object" || args === null) return false;
+  const a = args as Record<string, unknown>;
+  return typeof a.client_profile_id === "string" && typeof a.source_id === "string";
 }

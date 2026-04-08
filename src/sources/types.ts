@@ -55,6 +55,7 @@ export interface NormalizedSourceDocument {
 }
 
 export interface RegisteredSourceConfig {
+  client_profile_id?: string;
   source_id: string;
   connector_name: string;
   execution_mode: SourceExecutionMode;
@@ -67,6 +68,7 @@ export interface RegisteredSourceConfig {
   notes?: string;
   tags?: string[];
   file_extensions?: string[];
+  auth_config?: Record<string, string>;
   disabled?: boolean;
   added_at: string;
   updated_at: string;
@@ -101,6 +103,7 @@ export interface SourceDiscoveryRequest {
 }
 
 export interface SourceIndexRecord {
+  client_profile_id?: string;
   source_id: string;
   source_item_id: string;
   source_system: string;
@@ -117,11 +120,13 @@ export interface SourceIndexRecord {
 }
 
 export interface SourceStatusRecord {
+  client_profile_id?: string;
   source_id: string;
   updated_at: string;
   checkpoint?: SourceCheckpoint;
   last_ingest_at?: string;
   last_sync_at?: string;
+  last_failure_at?: string;
   last_error?: string | null;
   last_result?: {
     discovered: number;
@@ -133,6 +138,7 @@ export interface SourceStatusRecord {
 }
 
 export interface SourceIngestResult {
+  client_profile_id?: string;
   source_id: string;
   project: string;
   dry_run: boolean;
@@ -148,6 +154,11 @@ export interface SourceIngestResult {
     ledger_entry_id?: string;
     action: "ingested" | "skipped";
   }>;
+}
+
+export interface SourceConfigLookup {
+  config: RegisteredSourceConfig | null;
+  scope: "profile" | "shared" | null;
 }
 
 export interface SourceAdapter {

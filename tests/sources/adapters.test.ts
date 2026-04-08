@@ -74,6 +74,39 @@ describe("filesystemSourceAdapter", () => {
     expect(discovered[0].locator).toBe(newer);
   });
 
+  it("uses locator tie-breakers for same-timestamp incremental sync", async () => {
+    tempRoot = await mkdtemp(join(tmpdir(), "prism-source-tie-break-"));
+    const aPath = join(tempRoot, "a.md");
+    const bPath = join(tempRoot, "b.md");
+    await writeFile(aPath, "a");
+    await writeFile(bPath, "b");
+    const sameDate = new Date("2026-04-05T00:00:00.000Z");
+    await utimes(aPath, sameDate, sameDate);
+    await utimes(bPath, sameDate, sameDate);
+
+    const config: RegisteredSourceConfig = {
+      source_id: "transcripts",
+      connector_name: "local_files",
+      execution_mode: "filesystem",
+      auth_mode: "preauthenticated",
+      root_path: tempRoot,
+      added_at: "2026-04-01T00:00:00.000Z",
+      updated_at: "2026-04-01T00:00:00.000Z",
+    };
+
+    const discovered = await filesystemSourceAdapter.discover(config, {
+      mode: "sync",
+      checkpoint: {
+        last_synced_at: "2026-04-05T00:00:00.000Z",
+        last_item_locator: aPath,
+      },
+      limit: 1,
+    });
+
+    expect(discovered).toHaveLength(1);
+    expect(discovered[0].locator).toBe(bPath);
+  });
+
   it("fetches and normalizes a filesystem item into a source document", async () => {
     tempRoot = await mkdtemp(join(tmpdir(), "prism-source-normalize-"));
     const filePath = join(tempRoot, "meeting.txt");
@@ -110,7 +143,7 @@ describe("genericHttpSourceAdapter", () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({
       ok: true,
       status: 200,
-      headers: new Headers({ "content-type": "text/plain" }),
+      headers: new Headers({ "content-type": "text/plain", "last-modified": "2026-04-05T00:00:00.000Z", "etag": "\"abc\"" }),
       text: async () => "remote body",
     })));
 
@@ -133,5 +166,7 @@ describe("genericHttpSourceAdapter", () => {
     expect(normalized.project).toBe("prism-mcp");
     expect(normalized.body_text).toBe("remote body");
     expect(normalized.locator).toBe("https://example.com/doc.txt");
+    expect(normalized.updated_at).toBe("2026-04-05T00:00:00.000Z");
+    expect(normalized.sync_metadata.etag).toBe("\"abc\"");
   });
 });

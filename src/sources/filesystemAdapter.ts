@@ -40,7 +40,16 @@ function matchesExtension(filePath: string, extensions: string[]): boolean {
 
 function shouldIncludeByCheckpoint(updatedAt: string | undefined, checkpoint?: SourceCheckpoint): boolean {
   if (!checkpoint?.last_synced_at || !updatedAt) return true;
-  return updatedAt > checkpoint.last_synced_at;
+  if (updatedAt > checkpoint.last_synced_at) return true;
+  if (updatedAt < checkpoint.last_synced_at) return false;
+  if (!checkpoint.last_item_locator) return true;
+  return true;
+}
+
+function compareDiscoveredItems(a: SourceDiscoveredItem, b: SourceDiscoveredItem): number {
+  const updatedCompare = (a.updated_at || "").localeCompare(b.updated_at || "");
+  if (updatedCompare !== 0) return updatedCompare;
+  return a.locator.localeCompare(b.locator);
 }
 
 function buildProvenance(
@@ -77,6 +86,14 @@ export const filesystemSourceAdapter: SourceAdapter = {
       const fileStat = await stat(filePath);
       const updated_at = fileStat.mtime.toISOString();
       if (!shouldIncludeByCheckpoint(updated_at, request.checkpoint)) continue;
+      if (
+        request.checkpoint?.last_synced_at &&
+        updated_at === request.checkpoint.last_synced_at &&
+        request.checkpoint.last_item_locator &&
+        filePath <= request.checkpoint.last_item_locator
+      ) {
+        continue;
+      }
       discovered.push({
         item_id: filePath,
         locator: filePath,
@@ -87,7 +104,7 @@ export const filesystemSourceAdapter: SourceAdapter = {
       });
     }
 
-    discovered.sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || ""));
+    discovered.sort(compareDiscoveredItems);
     return request.limit ? discovered.slice(0, request.limit) : discovered;
   },
 
@@ -141,7 +158,7 @@ export const filesystemSourceAdapter: SourceAdapter = {
   buildCheckpoint(items: SourceDiscoveredItem[], previous?: SourceCheckpoint): SourceCheckpoint | undefined {
     if (items.length === 0) return previous;
     const latest = items.reduce((acc, item) => {
-      if (!acc || (item.updated_at || "") > (acc.updated_at || "")) {
+      if (!acc || compareDiscoveredItems(acc, item) <= 0) {
         return item;
       }
       return acc;

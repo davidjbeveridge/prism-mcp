@@ -11,7 +11,7 @@ import type {
 function buildHeaders(config: RegisteredSourceConfig): HeadersInit {
   const headers: Record<string, string> = {};
   if (config.auth_mode === "token") {
-    const token = process.env.PRISM_SOURCE_TOKEN;
+    const token = config.auth_config?.token || process.env.PRISM_SOURCE_TOKEN;
     if (token) {
       headers.authorization = `Bearer ${token}`;
     }
@@ -46,13 +46,16 @@ export const genericHttpSourceAdapter: SourceAdapter = {
 
     const contentType = response.headers.get("content-type") || "text/plain";
     const bodyText = await response.text();
+    const lastModified = response.headers.get("last-modified") || undefined;
+    const etag = response.headers.get("etag") || undefined;
     return {
       title: item.locator,
       body_text: bodyText,
       source_type: contentType.split(";")[0].trim(),
-      updated_at: new Date().toISOString(),
+      updated_at: lastModified || item.updated_at,
       sync_metadata: {
-        etag: response.headers.get("etag") || undefined,
+        etag,
+        upstream_updated_at: lastModified || item.updated_at,
       },
     };
   },
@@ -100,7 +103,7 @@ export const genericHttpSourceAdapter: SourceAdapter = {
     if (items.length === 0) return previous;
     return {
       last_item_locator: items[items.length - 1].locator,
-      last_synced_at: new Date().toISOString(),
+      last_synced_at: items[items.length - 1].updated_at || previous?.last_synced_at,
     };
   },
 };

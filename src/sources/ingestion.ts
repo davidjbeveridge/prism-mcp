@@ -5,13 +5,14 @@ import { getLLMProvider } from "../utils/llm/factory.js";
 import { toKeywordArray } from "../utils/keywordExtractor.js";
 import { debugLog } from "../utils/logger.js";
 import {
-  getRegisteredSource,
   getSourceIndexRecord,
-  getSourceStatus,
   listSourceIndexRecords,
   listSourceIndexRecordsByLedgerIds,
+  resolveSourceConfig,
   saveSourceIndexRecord,
   saveSourceStatus,
+  getSourceStatus,
+  getProfileSourceStatus,
 } from "./config.js";
 import { resolveSourceAdapter } from "./adapters.js";
 import type {
@@ -28,7 +29,9 @@ function hashDocument(document: NormalizedSourceDocument): string {
     .update("\n")
     .update(document.body_text)
     .update("\n")
-    .update(document.updated_at)
+    .update(document.locator)
+    .update("\n")
+    .update(document.source_type)
     .digest("hex");
 }
 
@@ -64,6 +67,7 @@ async function queueEmbedding(ledgerEntryId: string, document: NormalizedSourceD
 
 export async function runSourceIngestion(args: {
   source_id: string;
+  client_profile_id?: string;
   project?: string;
   limit?: number;
   paths?: string[];
@@ -72,7 +76,7 @@ export async function runSourceIngestion(args: {
   dry_run?: boolean;
   mode: "ingest" | "sync";
 }): Promise<SourceIngestResult> {
-  const config = await getRegisteredSource(args.source_id);
+  const { config } = await resolveSourceConfig(args.source_id, args.client_profile_id);
   if (!config) {
     throw new Error(`No registered source found for "${args.source_id}"`);
   }
@@ -85,129 +89,159 @@ export async function runSourceIngestion(args: {
     throw new Error(`No adapter registered for connector "${config.connector_name}"`);
   }
 
-  const previousStatus = await getSourceStatus(args.source_id);
+  const previousStatus = args.client_profile_id
+    ? await getProfileSourceStatus(args.client_profile_id, args.source_id)
+    : await getSourceStatus(args.source_id);
   const checkpoint = args.mode === "sync" ? previousStatus?.checkpoint : undefined;
-  const discovered = await adapter.discover(config, {
-    mode: args.mode,
-    checkpoint,
-    paths: args.paths,
-    locators: args.locators,
-    item_ids: args.item_ids,
-    limit: args.limit,
-  });
+  try {
+    const discovered = await adapter.discover(config, {
+      mode: args.mode,
+      checkpoint,
+      paths: args.paths,
+      locators: args.locators,
+      item_ids: args.item_ids,
+      limit: args.limit,
+    });
 
-  const entries: SourceIngestResult["entries"] = [];
-  let fetchedCount = 0;
-  let ingestedCount = 0;
-  let skippedCount = 0;
-  const storage = await getStorage();
+    const entries: SourceIngestResult["entries"] = [];
+    let fetchedCount = 0;
+    let ingestedCount = 0;
+    let skippedCount = 0;
+    const storage = await getStorage();
 
-  for (const item of discovered) {
-    const fetched = await adapter.fetch(config, item);
-    fetchedCount += 1;
-    const normalized = await adapter.normalize(config, item, fetched, args.project);
-    const contentHash = normalized.sync_metadata.content_hash || hashDocument(normalized);
-    normalized.sync_metadata.content_hash = contentHash;
-    normalized.sync_metadata.retrieved_at = normalized.retrieved_at;
+    for (const item of discovered) {
+      const fetched = await adapter.fetch(config, item);
+      fetchedCount += 1;
+      const normalized = await adapter.normalize(config, item, fetched, args.project);
+      const contentHash = normalized.sync_metadata.content_hash || hashDocument(normalized);
+      normalized.sync_metadata.content_hash = contentHash;
+      normalized.sync_metadata.retrieved_at = normalized.retrieved_at;
 
-    const existingIndex = await getSourceIndexRecord(normalized.source_id, normalized.source_item_id);
-    if (existingIndex?.content_hash === contentHash) {
-      skippedCount += 1;
-      entries.push({
+      const existingIndex = await getSourceIndexRecord(
+        normalized.source_id,
+        normalized.source_item_id,
+        args.client_profile_id
+      );
+      if (existingIndex?.content_hash === contentHash) {
+        skippedCount += 1;
+        entries.push({
+          source_item_id: normalized.source_item_id,
+          title: normalized.title,
+          locator: normalized.locator,
+          ledger_entry_id: existingIndex.ledger_entry_id,
+          action: "skipped",
+        });
+        continue;
+      }
+
+      if (args.dry_run) {
+        ingestedCount += 1;
+        entries.push({
+          source_item_id: normalized.source_item_id,
+          title: normalized.title,
+          locator: normalized.locator,
+          action: "ingested",
+        });
+        continue;
+      }
+
+      const saveResult = await storage.saveLedger({
+        project: normalized.project,
+        conversation_id: `source:${normalized.source_id}:${normalized.source_item_id}`,
+        summary: buildLedgerSummary(normalized),
+        user_id: PRISM_USER_ID,
+        decisions: buildLedgerDecisions(normalized),
+        keywords: toKeywordArray(`${normalized.title} ${normalized.body_text.slice(0, 1000)}`),
+      });
+      const savedEntry = Array.isArray(saveResult) ? saveResult[0] : saveResult;
+      const ledgerEntryId = (savedEntry as Record<string, unknown>)?.id as string | undefined;
+
+      if (!ledgerEntryId) {
+        throw new Error(`Storage backend did not return a ledger id for source item "${normalized.source_item_id}"`);
+      }
+
+      const indexRecord: SourceIndexRecord = {
+        client_profile_id: args.client_profile_id,
+        source_id: normalized.source_id,
         source_item_id: normalized.source_item_id,
+        source_system: normalized.source_system,
+        source_type: normalized.source_type,
+        project: normalized.project,
         title: normalized.title,
         locator: normalized.locator,
-        ledger_entry_id: existingIndex.ledger_entry_id,
-        action: "skipped",
-      });
-      continue;
-    }
+        ledger_entry_id: ledgerEntryId,
+        content_hash: contentHash,
+        retrieved_at: normalized.retrieved_at,
+        updated_at: normalized.updated_at,
+        provenance: normalized.provenance,
+        sync_metadata: normalized.sync_metadata,
+      };
 
-    if (args.dry_run) {
+      await saveSourceIndexRecord(indexRecord);
+      void queueEmbedding(ledgerEntryId, normalized);
+
       ingestedCount += 1;
       entries.push({
         source_item_id: normalized.source_item_id,
         title: normalized.title,
         locator: normalized.locator,
+        ledger_entry_id: ledgerEntryId,
         action: "ingested",
       });
-      continue;
     }
 
-    const saveResult = await storage.saveLedger({
-      project: normalized.project,
-      conversation_id: `source:${normalized.source_id}:${normalized.source_item_id}`,
-      summary: buildLedgerSummary(normalized),
-      user_id: PRISM_USER_ID,
-      decisions: buildLedgerDecisions(normalized),
-      keywords: toKeywordArray(`${normalized.title} ${normalized.body_text.slice(0, 1000)}`),
-    });
-    const savedEntry = Array.isArray(saveResult) ? saveResult[0] : saveResult;
-    const ledgerEntryId = (savedEntry as Record<string, unknown>)?.id as string | undefined;
-
-    if (!ledgerEntryId) {
-      throw new Error(`Storage backend did not return a ledger id for source item "${normalized.source_item_id}"`);
+    const nextCheckpoint = !args.dry_run
+      ? adapter.buildCheckpoint?.(discovered, checkpoint) || checkpoint
+      : checkpoint;
+    const now = new Date().toISOString();
+    if (!args.dry_run) {
+      const status: SourceStatusRecord = {
+        client_profile_id: args.client_profile_id,
+        source_id: args.source_id,
+        updated_at: now,
+        checkpoint: nextCheckpoint,
+        last_ingest_at: args.mode === "ingest" ? now : previousStatus?.last_ingest_at,
+        last_sync_at: args.mode === "sync" ? now : previousStatus?.last_sync_at,
+        last_failure_at: previousStatus?.last_failure_at,
+        last_error: null,
+        last_result: {
+          discovered: discovered.length,
+          fetched: fetchedCount,
+          ingested: ingestedCount,
+          skipped: skippedCount,
+          dry_run: false,
+        },
+      };
+      await saveSourceStatus(status);
     }
 
-    const indexRecord: SourceIndexRecord = {
-      source_id: normalized.source_id,
-      source_item_id: normalized.source_item_id,
-      source_system: normalized.source_system,
-      source_type: normalized.source_type,
-      project: normalized.project,
-      title: normalized.title,
-      locator: normalized.locator,
-      ledger_entry_id: ledgerEntryId,
-      content_hash: contentHash,
-      retrieved_at: normalized.retrieved_at,
-      updated_at: normalized.updated_at,
-      provenance: normalized.provenance,
-      sync_metadata: normalized.sync_metadata,
-    };
-
-    await saveSourceIndexRecord(indexRecord);
-    void queueEmbedding(ledgerEntryId, normalized);
-
-    ingestedCount += 1;
-    entries.push({
-      source_item_id: normalized.source_item_id,
-      title: normalized.title,
-      locator: normalized.locator,
-      ledger_entry_id: ledgerEntryId,
-      action: "ingested",
-    });
-  }
-
-  const nextCheckpoint = adapter.buildCheckpoint?.(discovered, checkpoint) || checkpoint;
-  const now = new Date().toISOString();
-  const status: SourceStatusRecord = {
-    source_id: args.source_id,
-    updated_at: now,
-    checkpoint: nextCheckpoint,
-    last_ingest_at: args.mode === "ingest" ? now : previousStatus?.last_ingest_at,
-    last_sync_at: args.mode === "sync" ? now : previousStatus?.last_sync_at,
-    last_error: null,
-    last_result: {
+    return {
+      client_profile_id: args.client_profile_id,
+      source_id: args.source_id,
+      project: args.project || config.default_project || config.source_id,
+      dry_run: Boolean(args.dry_run),
       discovered: discovered.length,
       fetched: fetchedCount,
       ingested: ingestedCount,
       skipped: skippedCount,
-      dry_run: Boolean(args.dry_run),
-    },
-  };
-  await saveSourceStatus(status);
-
-  return {
-    source_id: args.source_id,
-    project: args.project || config.default_project || config.source_id,
-    dry_run: Boolean(args.dry_run),
-    discovered: discovered.length,
-    fetched: fetchedCount,
-    ingested: ingestedCount,
-    skipped: skippedCount,
-    checkpoint: nextCheckpoint,
-    entries,
-  };
+      checkpoint: nextCheckpoint,
+      entries,
+    };
+  } catch (err) {
+    const now = new Date().toISOString();
+    await saveSourceStatus({
+      client_profile_id: args.client_profile_id,
+      source_id: args.source_id,
+      updated_at: now,
+      checkpoint,
+      last_ingest_at: previousStatus?.last_ingest_at,
+      last_sync_at: previousStatus?.last_sync_at,
+      last_failure_at: now,
+      last_error: err instanceof Error ? err.message : String(err),
+      last_result: previousStatus?.last_result,
+    });
+    throw err;
+  }
 }
 
 export async function getSourceStatusSummary(sourceId: string): Promise<SourceStatusRecord | null> {
@@ -215,6 +249,7 @@ export async function getSourceStatusSummary(sourceId: string): Promise<SourceSt
 }
 
 export async function searchSourceRecords(args: {
+  client_profile_id?: string;
   source_id?: string;
   source_system?: string;
   project?: string;
@@ -240,7 +275,7 @@ export async function searchSourceRecords(args: {
     const ledgerIds = (knowledge.results as Array<Record<string, unknown>>)
       .map((result) => typeof result.id === "string" ? result.id : null)
       .filter((value): value is string => Boolean(value));
-    let indexed = await listSourceIndexRecordsByLedgerIds(ledgerIds);
+    let indexed = await listSourceIndexRecordsByLedgerIds(ledgerIds, args.client_profile_id);
     if (args.source_id) {
       indexed = indexed.filter((record) => record.source_id === args.source_id);
     }
@@ -261,6 +296,7 @@ export async function searchSourceRecords(args: {
   const indexed = await listSourceIndexRecords({
     source_id: args.source_id,
     source_system: args.source_system,
+    client_profile_id: args.client_profile_id,
     project: args.project,
     limit,
   });

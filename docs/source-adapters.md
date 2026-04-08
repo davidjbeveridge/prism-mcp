@@ -62,13 +62,44 @@ Registrations, sync checkpoints, and source index records all live in config sto
 The current lifecycle is:
 
 1. register a source definition
-2. inspect registered sources
-3. ingest explicit items through `source_ingest`
-4. run incremental refresh through `source_sync`
-5. inspect stored sync state through `source_status`
-6. search source-backed memory through `source_search`
+2. optionally register a client-scoped source profile
+3. inspect registered sources
+4. ingest explicit items through `source_ingest`
+5. run incremental refresh through `source_sync`
+6. inspect stored sync state through `source_status`
+7. search source-backed memory through `source_search`
 
 Ingested content is still written into the existing session ledger so it participates in Prism memory. Source-specific provenance and dedupe state are tracked in sidecar records keyed by source item id.
+
+## MCP Client Configuration
+
+The runtime now supports client-scoped source profiles in addition to the shared source registry.
+
+Client-scoped tools:
+
+- `source_profile_register`
+- `source_profile_list`
+- `source_profile_promote`
+- `source_profile_delete`
+
+The ingestion and search tools also accept `client_profile_id` so an MCP client can declaratively provision its own source set without colliding with other clients.
+
+Resolution order is:
+
+1. client-scoped source profile when `client_profile_id` is provided
+2. shared source registry entry
+
+Client-scoped status and source index records are namespaced separately from the shared registry.
+
+## Secrets
+
+Client-scoped source profiles may persist raw auth values through `auth_config`.
+
+Current limitation:
+
+- these values are stored in the existing config store
+- the current config store is plaintext settings storage
+- there is no encrypted-at-rest secret store in this implementation yet
 
 ## Proving Adapters
 

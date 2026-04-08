@@ -1,7 +1,12 @@
 import {
+  deleteProfileSource,
+  getProfileSource,
+  getProfileSourceStatus,
   getRegisteredSource,
   getSourceStatus,
+  listProfileSources,
   listRegisteredSources,
+  saveProfileSource,
   saveRegisteredSource,
 } from "../sources/config.js";
 import { runSourceIngestion, searchSourceRecords } from "../sources/ingestion.js";
@@ -9,6 +14,9 @@ import type { RegisteredSourceConfig } from "../sources/types.js";
 import {
   isSourceIngestArgs,
   isSourceListArgs,
+  isSourceProfileDeleteArgs,
+  isSourceProfileListArgs,
+  isSourceProfileRegisterArgs,
   isSourceRegisterArgs,
   isSourceSearchArgs,
   isSourceStatusArgs,
@@ -106,6 +114,120 @@ export async function sourceListHandler(args: unknown) {
   };
 }
 
+export async function sourceProfileRegisterHandler(args: unknown) {
+  if (!isSourceProfileRegisterArgs(args)) {
+    throw new Error("Invalid arguments for source_profile_register");
+  }
+
+  const existing = await getProfileSource(args.client_profile_id, args.source_id);
+  const now = new Date().toISOString();
+
+  const config: RegisteredSourceConfig = {
+    client_profile_id: args.client_profile_id,
+    source_id: args.source_id,
+    connector_name: args.connector_name,
+    execution_mode: args.execution_mode,
+    auth_mode: args.auth_mode,
+    description: args.description,
+    base_locator: args.base_locator,
+    command: args.command,
+    root_path: args.root_path,
+    default_project: args.default_project,
+    notes: args.notes,
+    tags: args.tags ?? [],
+    file_extensions: args.file_extensions,
+    auth_config: args.auth_config,
+    disabled: args.disabled ?? false,
+    added_at: existing?.added_at ?? now,
+    updated_at: now,
+    provenance_defaults: {
+      system: args.connector_name,
+      workspace_id: args.workspace_id,
+      workspace_name: args.workspace_name,
+      author: args.author,
+      retrieval_mode: args.execution_mode,
+    },
+  };
+
+  await saveProfileSource(config);
+
+  return {
+    content: [{
+      type: "text",
+      text:
+        `✅ Client source profile ${existing ? "updated" : "registered"}: \`${args.client_profile_id}/${config.source_id}\`\n` +
+        `Connector: ${config.connector_name}\n` +
+        `Mode: ${config.execution_mode}\n` +
+        `Auth: ${config.auth_mode}\n`,
+    }],
+    isError: false,
+  };
+}
+
+export async function sourceProfileListHandler(args: unknown) {
+  if (!isSourceProfileListArgs(args)) {
+    throw new Error("Invalid arguments for source_profile_list");
+  }
+
+  let profiles = await listProfileSources(args.client_profile_id);
+  if (!args.include_disabled) {
+    profiles = profiles.filter((profile) => !profile.disabled);
+  }
+
+  return {
+    content: [{
+      type: "text",
+      text: profiles.length > 0
+        ? `🗂️ Client source profiles (${profiles.length})\n\n${JSON.stringify(profiles, null, 2)}`
+        : `No source profiles found for "${args.client_profile_id}".`,
+    }],
+    isError: false,
+  };
+}
+
+export async function sourceProfilePromoteHandler(args: unknown) {
+  if (!isSourceProfileDeleteArgs(args)) {
+    throw new Error("Invalid arguments for source_profile_promote");
+  }
+
+  const profile = await getProfileSource(args.client_profile_id, args.source_id);
+  if (!profile) {
+    return {
+      content: [{ type: "text", text: `No client source profile found for "${args.client_profile_id}/${args.source_id}".` }],
+      isError: true,
+    };
+  }
+
+  const promoted: RegisteredSourceConfig = {
+    ...profile,
+    client_profile_id: undefined,
+  };
+  await saveRegisteredSource(promoted);
+
+  return {
+    content: [{
+      type: "text",
+      text: `📤 Promoted client source profile \`${args.client_profile_id}/${args.source_id}\` into the shared source registry.`,
+    }],
+    isError: false,
+  };
+}
+
+export async function sourceProfileDeleteHandler(args: unknown) {
+  if (!isSourceProfileDeleteArgs(args)) {
+    throw new Error("Invalid arguments for source_profile_delete");
+  }
+
+  await deleteProfileSource(args.client_profile_id, args.source_id);
+  return {
+    content: [{
+      type: "text",
+      text: `🗑️ Deleted client source profile \`${args.client_profile_id}/${args.source_id}\`.`,
+    }],
+    isError: false,
+  };
+}
+
 export async function sourceIngestHandler(args: unknown) {
   if (!isSourceIngestArgs(args)) {
     throw new Error("Invalid arguments for source_ingest");
@@ -121,6 +243,7 @@ export async function sourceIngestHandler(args: unknown) {
       type: "text",
       text:
         `📥 Source ingest complete for \`${result.source_id}\`\n` +
+        (result.client_profile_id ? `client_profile_id=${result.client_profile_id}\n` : "") +
         `project=${result.project}\n` +
         `discovered=${result.discovered} fetched=${result.fetched} ingested=${result.ingested} skipped=${result.skipped}\n` +
         `dry_run=${result.dry_run}`,
@@ -144,6 +267,7 @@ export async function sourceSyncHandler(args: unknown) {
       type: "text",
       text:
         `🔄 Source sync complete for \`${result.source_id}\`\n` +
+        (result.client_profile_id ? `client_profile_id=${result.client_profile_id}\n` : "") +
         `project=${result.project}\n` +
         `discovered=${result.discovered} fetched=${result.fetched} ingested=${result.ingested} skipped=${result.skipped}\n` +
         `dry_run=${result.dry_run}`,
@@ -157,7 +281,9 @@ export async function sourceStatusHandler(args: unknown) {
     throw new Error("Invalid arguments for source_status");
   }
 
-  const status = await getSourceStatus(args.source_id);
+  const status = args.client_profile_id
+    ? await getProfileSourceStatus(args.client_profile_id, args.source_id)
+    : await getSourceStatus(args.source_id);
   if (!status) {
     return {
       content: [{
@@ -171,7 +297,7 @@ export async function sourceStatusHandler(args: unknown) {
   return {
     content: [{
       type: "text",
-      text: `📊 Source status for \`${args.source_id}\`\n\n${JSON.stringify(status, null, 2)}`,
+      text: `📊 Source status for \`${args.source_id}\`${args.client_profile_id ? ` (${args.client_profile_id})` : ""}\n\n${JSON.stringify(status, null, 2)}`,
     }],
     isError: false,
   };

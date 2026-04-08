@@ -15,6 +15,8 @@ type TemplateContext = {
   source?: unknown;
 };
 
+const TEMPLATE_PREFIXES = ["item.", "fetch.", "checkpoint.", "source."] as const;
+
 function toStringValue(value: unknown): string {
   if (value === undefined || value === null) return "";
   if (typeof value === "string") return value;
@@ -159,7 +161,16 @@ function resolveField(
 ): string | undefined {
   if (template) return renderTemplate(template, context);
   if (path) {
-    const value = getPathValue(context, path);
+    let value: unknown;
+    if (TEMPLATE_PREFIXES.some((prefix) => path.startsWith(prefix))) {
+      value = getPathValue(context, path);
+    } else {
+      value =
+        getPathValue(context.fetch, path) ??
+        getPathValue(context.item, path) ??
+        getPathValue(context.source, path) ??
+        getPathValue(context, path);
+    }
     if (value !== undefined && value !== null) {
       return toStringValue(value);
     }
@@ -213,7 +224,18 @@ export function buildNormalizedSourceDocument(
   const editor =
     resolveField(normalize?.editor_path, undefined, context, fetched.provenance?.editor || config.provenance_defaults?.editor);
   const tags =
-    asStringArray(getPathValue(context, normalize?.tags_path || "")) ||
+    asStringArray(
+      normalize?.tags_path
+        ? (
+            TEMPLATE_PREFIXES.some((prefix) => normalize.tags_path!.startsWith(prefix))
+              ? getPathValue(context, normalize.tags_path)
+              : getPathValue(context.fetch, normalize.tags_path) ??
+                getPathValue(context.item, normalize.tags_path) ??
+                getPathValue(context.source, normalize.tags_path) ??
+                getPathValue(context, normalize.tags_path)
+          )
+        : undefined
+    ) ||
     fetched.tags ||
     config.tags ||
     [];
@@ -223,7 +245,13 @@ export function buildNormalizedSourceDocument(
     ...(fetched.provenance?.metadata || {}),
   };
   for (const [key, path] of Object.entries(normalize?.metadata_paths || {})) {
-    metadata[key] = getPathValue(context, path);
+    metadata[key] =
+      TEMPLATE_PREFIXES.some((prefix) => path.startsWith(prefix))
+        ? getPathValue(context, path)
+        : getPathValue(context.fetch, path) ??
+          getPathValue(context.item, path) ??
+          getPathValue(context.source, path) ??
+          getPathValue(context, path);
   }
 
   return {

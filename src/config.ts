@@ -48,10 +48,13 @@ export const SERVER_CONFIG = {
   version: resolveServerVersion(),
 };
 
+const SUPPRESS_OPTIONAL_ENV_WARNINGS =
+  process.env.PRISM_SUPPRESS_OPTIONAL_ENV_WARNINGS === "true";
+
 // ─── Required: Brave Search API Key ───────────────────────────
 
 export const BRAVE_API_KEY = process.env.BRAVE_API_KEY;
-if (!BRAVE_API_KEY) {
+if (!BRAVE_API_KEY && !SUPPRESS_OPTIONAL_ENV_WARNINGS) {
   console.error("Warning: BRAVE_API_KEY environment variable is missing. Search tools will return errors when called.");
 }
 
@@ -60,7 +63,7 @@ if (!BRAVE_API_KEY) {
 // Without this, the tool will still appear but will error when called.
 
 export const GOOGLE_API_KEY = process.env.GOOGLE_API_KEY;
-if (!GOOGLE_API_KEY) {
+if (!GOOGLE_API_KEY && !SUPPRESS_OPTIONAL_ENV_WARNINGS) {
   console.error("Warning: GOOGLE_API_KEY environment variable is missing. Gemini research features will be unavailable.");
 }
 
@@ -69,7 +72,7 @@ if (!GOOGLE_API_KEY) {
 // This is a separate API key from the main Brave Search key.
 
 export const BRAVE_ANSWERS_API_KEY = process.env.BRAVE_ANSWERS_API_KEY;
-if (!BRAVE_ANSWERS_API_KEY) {
+if (!BRAVE_ANSWERS_API_KEY && !SUPPRESS_OPTIONAL_ENV_WARNINGS) {
   console.error("Warning: BRAVE_ANSWERS_API_KEY environment variable is missing. Brave Answers tool will be unavailable.");
 }
 
@@ -395,4 +398,3 @@ export const PRISM_DARK_FACTORY_POLL_MS = parseInt(
 export const PRISM_DARK_FACTORY_MAX_RUNTIME_MS = parseInt(
   process.env.PRISM_DARK_FACTORY_MAX_RUNTIME_MS || "900000", 10
 );
-

@@ -1,57 +1,62 @@
 #!/usr/bin/env node
 
-import { Command } from 'commander';
-import { SqliteStorage } from './storage/sqlite.js';
-import { handleVerifyStatus, handleGenerateHarness } from './verification/cliHandler.js';
-import * as path from 'path';
+process.env.PRISM_SUPPRESS_OPTIONAL_ENV_WARNINGS ??= "true";
+process.noDeprecation = true;
 
-const program = new Command();
+async function main() {
+  const { Command } = await import("commander");
+  const { SqliteStorage } = await import("./storage/sqlite.js");
+  const { handleVerifyStatus, handleGenerateHarness } = await import("./verification/cliHandler.js");
+  const path = await import("path");
 
-program
-  .name('prism')
-  .description('Prism Configuration & CLI')
-  .version('7.3.1');
+  const program = new Command();
 
-const verifyCmd = program
-  .command('verify')
-  .description('Manage the verification harness');
+  program
+    .name("prism")
+    .description("Prism Configuration & CLI")
+    .version("7.3.1");
 
-verifyCmd
-  .command('status')
-  .description('Check the current verification state and view config drift')
-  .option('-p, --project <name>', 'Project name', path.basename(process.cwd()))
-  .option('-f, --force', 'Bypass verification failures and drift tracking constraints')
-  .option('-u, --user <id>', 'User ID for tenant isolation', 'default')
-  .option('--json', 'Emit machine-readable JSON output with stable keys')
-  .action(async (options) => {
-    const storage = new SqliteStorage();
-    await storage.initialize('./prism-local.db');
+  const verifyCmd = program
+    .command("verify")
+    .description("Manage the verification harness");
 
-    // H4 fix: Ensure storage is closed on exit to flush WAL and prevent data loss
-    try {
-      await handleVerifyStatus(storage, options.project, !!options.force, options.user, !!options.json);
-    } finally {
-      await storage.close();
-    }
-  });
+  verifyCmd
+    .command("status")
+    .description("Check the current verification state and view config drift")
+    .option("-p, --project <name>", "Project name", path.basename(process.cwd()))
+    .option("-f, --force", "Bypass verification failures and drift tracking constraints")
+    .option("-u, --user <id>", "User ID for tenant isolation", "default")
+    .option("--json", "Emit machine-readable JSON output with stable keys")
+    .action(async (options) => {
+      const storage = new SqliteStorage();
+      await storage.initialize("./prism-local.db");
 
-verifyCmd
-  .command('generate')
-  .description('Bless the current ./verification_harness.json as the canonical rubric')
-  .option('-p, --project <name>', 'Project name', path.basename(process.cwd()))
-  .option('-f, --force', 'Bypass verification failures and drift tracking constraints')
-  .option('-u, --user <id>', 'User ID for tenant isolation', 'default')
-  .option('--json', 'Emit machine-readable JSON output with stable keys')
-  .action(async (options) => {
-    const storage = new SqliteStorage();
-    await storage.initialize('./prism-local.db');
+      try {
+        await handleVerifyStatus(storage, options.project, !!options.force, options.user, !!options.json);
+      } finally {
+        await storage.close();
+      }
+    });
 
-    // H4 fix: Ensure storage is closed on exit to flush WAL and prevent data loss
-    try {
-      await handleGenerateHarness(storage, options.project, !!options.force, options.user, !!options.json);
-    } finally {
-      await storage.close();
-    }
-  });
+  verifyCmd
+    .command("generate")
+    .description("Bless the current ./verification_harness.json as the canonical rubric")
+    .option("-p, --project <name>", "Project name", path.basename(process.cwd()))
+    .option("-f, --force", "Bypass verification failures and drift tracking constraints")
+    .option("-u, --user <id>", "User ID for tenant isolation", "default")
+    .option("--json", "Emit machine-readable JSON output with stable keys")
+    .action(async (options) => {
+      const storage = new SqliteStorage();
+      await storage.initialize("./prism-local.db");
 
-program.parse(process.argv);
+      try {
+        await handleGenerateHarness(storage, options.project, !!options.force, options.user, !!options.json);
+      } finally {
+        await storage.close();
+      }
+    });
+
+  await program.parseAsync(process.argv);
+}
+
+void main();

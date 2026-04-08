@@ -1271,7 +1271,7 @@ export async function synthesizeEdgesCore({
   randomize_selection?: boolean;
 }) {
   const storage = await getStorage();
-  const llm = getLLMProvider();
+  let llm: ReturnType<typeof getLLMProvider> | null = null;
 
   try {
     let recentEntries: unknown[];
@@ -1332,6 +1332,7 @@ export async function synthesizeEdgesCore({
         }
         const textToEmbed = [entry.summary || "", ...(entry.decisions || [])].filter(Boolean).join(" | ");
         if (!textToEmbed) continue;
+        llm ||= getLLMProvider();
         const generated = await llm.generateEmbedding(textToEmbed);
         queryEmbeddingStr = JSON.stringify(generated);
       }

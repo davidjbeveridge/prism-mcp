@@ -12,6 +12,7 @@
       "tool_name": "slack_history_export",
       "command": ["python3", "/absolute/path/to/slack_history_wrapper.py"],
       "payload_format": "json",
+      "timeout_seconds": 30,
       "env": {
         "SLACK_EXPORT_MODE": "history"
       }

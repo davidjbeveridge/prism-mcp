@@ -23,7 +23,7 @@ def extract_text_content(result: dict[str, Any]) -> str:
     texts: list[str] = []
     for part in parts:
         if part.get("type") == "text":
-          texts.append(part.get("text", ""))
+            texts.append(part.get("text", ""))
     return "\n".join(texts).strip()
 
 
@@ -168,9 +168,12 @@ def claim_requests(
     if result.get("isError"):
         raise RuntimeError(extract_text_content(result))
     text = extract_text_content(result)
-    if text == "No pending bridge requests matched the requested filters.":
+    if "no pending bridge requests" in text.lower():
         return []
-    payload = extract_json_tail(text)
+    try:
+        payload = extract_json_tail(text)
+    except ValueError as exc:
+        raise RuntimeError(f"Unable to parse bridge claim response: {exc}") from exc
     if not isinstance(payload, list):
         raise RuntimeError(f"Expected bridge claim payload to be a list, got: {type(payload).__name__}")
     return payload
@@ -214,13 +217,20 @@ def run_mapping(mapping: dict[str, Any], request: dict[str, Any]) -> tuple[str |
         **os.environ,
         **{str(key): str(value) for key, value in mapping.get("env", {}).items()},
     }
-    completed = subprocess.run(
-        [str(part) for part in command],
-        input=json.dumps(request),
-        text=True,
-        capture_output=True,
-        env=env,
-    )
+    timeout_seconds = mapping.get("timeout_seconds")
+    timeout = float(timeout_seconds) if timeout_seconds is not None else None
+    try:
+        completed = subprocess.run(
+            [str(part) for part in command],
+            input=json.dumps(request),
+            text=True,
+            capture_output=True,
+            env=env,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        timeout_label = int(timeout) if timeout is not None and timeout.is_integer() else timeout
+        return None, f"Command timed out after {timeout_label} second(s)"
     if completed.returncode != 0:
         stderr = completed.stderr.strip() or f"Command exited with status {completed.returncode}"
         return None, stderr
@@ -279,20 +289,24 @@ def main() -> int:
         args=[str(part) for part in prism.get("args", ["dist/server.js"])],
         env={str(key): str(value) for key, value in prism.get("env", {}).items()},
     )
-    client.connect()
     try:
-        if args.once:
-            count = process_once(client, config, args.source_id, args.client_profile_id)
-            print(f"processed {count} bridge request(s)")
-            return 0
+        client.connect()
+        try:
+            if args.once:
+                count = process_once(client, config, args.source_id, args.client_profile_id)
+                print(f"processed {count} bridge request(s)")
+                return 0
 
-        interval = float(config.get("poll_interval_seconds", 10))
-        while True:
-            count = process_once(client, config, args.source_id, args.client_profile_id)
-            print(f"processed {count} bridge request(s)")
-            time.sleep(interval)
-    finally:
-        client.close()
+            interval = float(config.get("poll_interval_seconds", 10))
+            while True:
+                count = process_once(client, config, args.source_id, args.client_profile_id)
+                print(f"processed {count} bridge request(s)")
+                time.sleep(interval)
+        finally:
+            client.close()
+    except Exception as exc:
+        print(f"bridge companion error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

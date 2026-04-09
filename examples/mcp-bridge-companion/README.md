@@ -33,6 +33,8 @@ Each mapped tool wrapper:
 
 If the mapping declares `payload_format: "json"` or `"jsonl"`, the companion validates stdout before submitting it back to Prism. Malformed output is submitted as `error`.
 
+Mappings can also set `timeout_seconds` to stop a stuck wrapper from blocking the polling loop indefinitely.
+
 ## Example
 
 ```bash

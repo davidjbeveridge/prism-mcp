@@ -11,6 +11,7 @@ const FAKE_PRISM = join(REPO_ROOT, "tests/fixtures/mcp-bridge-companion/fake_pri
 const TOOL_OK = join(REPO_ROOT, "tests/fixtures/mcp-bridge-companion/bridge_tool_ok.py");
 const TOOL_FAIL = join(REPO_ROOT, "tests/fixtures/mcp-bridge-companion/bridge_tool_fail.py");
 const TOOL_BAD_JSON = join(REPO_ROOT, "tests/fixtures/mcp-bridge-companion/bridge_tool_bad_json.py");
+const TOOL_SLEEP = join(REPO_ROOT, "tests/fixtures/mcp-bridge-companion/bridge_tool_sleep.py");
 
 function execFileAsync(command: string, args: string[]) {
   return new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
@@ -167,5 +168,28 @@ describe("mcp bridge companion example", () => {
 
     expect(result.submitted).toHaveLength(2);
     expect(result.submitted.map((entry) => entry.request_id)).toEqual(["bridge-5", "bridge-6"]);
+  });
+
+  it("handles an empty claim batch without submitting anything", async () => {
+    const result = await runScenario([], []);
+
+    expect(result.stdout).toContain("processed 0 bridge request");
+    expect(result.submitted).toHaveLength(0);
+  });
+
+  it("submits an error when a mapped command exceeds its timeout", async () => {
+    const result = await runScenario(
+      [{
+        tool_name: "slack_history_export",
+        command: ["python3", TOOL_SLEEP],
+        payload_format: "json",
+        timeout_seconds: 0.1,
+      }],
+      [makeClaim("bridge-7", "slack_history_export")]
+    );
+
+    expect(result.submitted).toHaveLength(1);
+    expect(result.submitted[0].request_id).toBe("bridge-7");
+    expect(result.submitted[0].error).toContain("Command timed out");
   });
 });

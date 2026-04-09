@@ -45,6 +45,7 @@ Every mapped command:
 - writes raw bridge payload to stdout
 - exits `0` on success
 - exits non-zero on failure
+- can set `timeout_seconds` in the companion config to fail fast instead of hanging indefinitely
 
 The companion behavior is:
 
